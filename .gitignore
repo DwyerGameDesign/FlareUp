@@ -1,0 +1,3 @@
+# Local only: preview settings and the pre-rebuild backup
+.claude/
+color_match.original.html

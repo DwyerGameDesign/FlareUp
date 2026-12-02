@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#120d0b">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Flare Up</title>
+    <style>
+        :root {
+            --bg: #120d0b;
+            --panel: #211916;
+            --line: #3a2d27;
+            --text: #f6ece4;
+            --muted: #b5a397;
+            --red: #ff4b3e;
+            --green: #35d46b;
+            --blue: #4a9bff;
+            --yellow: #ffc928;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+        html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: ui-rounded, "SF Pro Rounded", system-ui, "Segoe UI", Roboto, sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .app {
+            height: 100vh;
+            height: 100dvh;
+            max-width: 560px;
+            margin: 0 auto;
+            padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
+                     calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+            display: grid;
+            gap: 10px;
+            grid-template: "top" auto "goals" auto "board" minmax(0, 1fr) "msg" auto "controls" auto / minmax(0, 1fr);
+        }
+
+        .top { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        h1 { font-size: 24px; font-weight: 800; margin: 0; }
+        .sub { color: var(--muted); font-size: 14px; }
+        .moves { text-align: right; font-size: 14px; color: var(--muted); }
+        .moves b { display: block; font-size: 34px; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
+        .moves.low b { color: var(--red); }
+
+        .goals { grid-area: goals; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+        .goal {
+            background: var(--panel);
+            border-radius: 10px;
+            padding: 8px 6px 7px;
+            text-align: center;
+            font-size: 15px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+        .goal svg { width: 12px; height: 12px; fill: var(--c); vertical-align: -1px; margin-right: 3px; }
+        .goal small { color: var(--muted); font-size: 12px; font-weight: 500; }
+        .bar { height: 5px; margin-top: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+        .bar i { display: block; height: 100%; background: var(--c); transform-origin: left; transform: scaleX(0); transition: transform .35s; }
+        .goal.done { box-shadow: inset 0 0 0 2px var(--c); }
+
+        .stage { grid-area: board; display: grid; place-items: center; min-width: 0; min-height: 0; }
+        .board { position: relative; touch-action: none; }
+        .board canvas { position: absolute; pointer-events: none; }
+        .cells { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(5, 1fr); }
+        .cells button { all: unset; cursor: pointer; touch-action: none; border-radius: 12px; }
+        .cells button:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+
+        .msg { grid-area: msg; min-height: 40px; display: grid; place-items: center; text-align: center; font-size: 15px; line-height: 1.3; color: var(--muted); }
+
+        .controls { grid-area: controls; display: flex; gap: 8px; }
+        .btn {
+            flex: 1;
+            min-height: 48px;
+            padding: 0 8px;
+            border: 0;
+            border-radius: 12px;
+            background: var(--panel);
+            color: var(--text);
+            font-family: inherit;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+        .btn:active { background: var(--line); }
+        .btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+        .btn.primary { background: #ff7a2e; color: #1d0b02; }
+
+        dialog {
+            width: min(360px, calc(100vw - 32px));
+            max-height: calc(100dvh - 32px);
+            overflow: auto;
+            border: 1px solid var(--line);
+            border-radius: 18px;
+            padding: 22px;
+            background: var(--panel);
+            color: var(--text);
+        }
+        dialog::backdrop { background: rgba(8, 4, 2, .75); }
+        dialog h2 { margin: 0 0 10px; font-size: 24px; }
+        dialog p { margin: 0 0 10px; line-height: 1.45; color: #dccdc2; }
+        dialog form { display: flex; gap: 8px; margin-top: 18px; }
+        dialog .btn:not(.primary) { background: var(--line); }
+
+        @media (max-width: 374px) {
+            .goals { gap: 5px; }
+            .goal { font-size: 13px; padding-inline: 3px; }
+            .goal small { font-size: 11px; }
+            .goal svg { width: 10px; height: 10px; margin-right: 2px; }
+        }
+
+        /* Phone held sideways: board on the left, everything else on the right */
+        @media (orientation: landscape) and (max-height: 560px) {
+            .app {
+                max-width: 900px;
+                column-gap: 20px;
+                grid-template: "board top" auto "board goals" auto "board msg" 1fr "board controls" auto / minmax(0, 1fr) minmax(250px, 340px);
+            }
+            .goals { grid-template-columns: 1fr 1fr; }
+        }
+    </style>
+</head>
+
+<body>
+    <main class="app">
+        <header class="top">
+            <div>
+                <h1>Flare Up</h1>
+                <div class="sub">Level <span id="level">1</span>, best <span id="best">1</span></div>
+            </div>
+            <div class="moves" id="moves-box"><b id="moves">0</b>moves left</div>
+        </header>
+        <div class="goals" id="goals"></div>
+        <div class="stage" id="stage">
+            <div class="board" id="board">
+                <canvas id="fire" aria-hidden="true"></canvas>
+                <div class="cells" id="cells" role="group" aria-label="Fire grid, 5 by 5"></div>
+            </div>
+        </div>
+        <div class="msg" id="msg" role="status"></div>
+        <div class="controls">
+            <button class="btn" id="hint-btn">Hint</button>
+            <button class="btn" id="restart-btn">Restart</button>
+            <button class="btn" id="help-btn">Help</button>
+        </div>
+    </main>
+
+    <dialog id="dialog" aria-labelledby="dlg-title">
+        <h2 id="dlg-title"></h2>
+        <div id="dlg-body"></div>
+        <form method="dialog" id="dlg-actions"></form>
+    </dialog>
+
+    <script>
+        'use strict';
+
+        /* ==== RULES (no DOM in this section) ==== */
+        const SIZE = 5;
+        const COLORS = ['red', 'green', 'blue', 'yellow'];
+        const SAME_COLOR_BONUS = 2;
+
+        // Difficulty lives here: the score each color needs, and the moves allowed.
+        function levelConfig(level) {
+            const target = 10 + (level - 1) * 5;
+            // About how many moves a decent player needs (fitted to simulated games)
+            const typical = 5 * target ** .41;
+            // Spare moves on top: 60% at level 1, shrinking toward 10%
+            return { target, moves: Math.round(typical * (1.1 + .5 / Math.sqrt(level))) };
+        }
+
+        const newTile = () => ({ color: Math.floor(Math.random() * COLORS.length), value: 1 });
+
+        // Every legal move as { a, mid, b } board indexes.
+        function findMoves(board) {
+            const moves = [];
+            for (let i = 0; i < SIZE * SIZE; i++) {
+                if (i % SIZE < SIZE - 2 && board[i].color === board[i + 2].color) {
+                    moves.push({ a: i, mid: i + 1, b: i + 2 });
+                }
+                if (i + 2 * SIZE < SIZE * SIZE && board[i].color === board[i + 2 * SIZE].color) {
+                    moves.push({ a: i, mid: i + SIZE, b: i + 2 * SIZE });
+                }
+            }
+            return moves;
+        }
+
+        function engulfResult(board, { a, mid, b }) {
+            const bonus = board[mid].color === board[a].color;
+            const sum = board[a].value + board[mid].value + board[b].value;
+            return { color: board[a].color, value: bonus ? sum * SAME_COLOR_BONUS : sum, bonus };
+        }
+
+        function shuffleBoard(board) {
+            do {
+                for (let i = board.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [board[i], board[j]] = [board[j], board[i]];
+                }
+            } while (!findMoves(board).length);
+        }
+
+        function newBoard() {
+            let board;
+            do board = Array.from({ length: SIZE * SIZE }, newTile); while (!findMoves(board).length);
+            return board;
+        }
+        /* ==== END RULES ==== */
+
+        const $ = id => document.getElementById(id);
+        const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+        const store = {
+            get(key, fallback) { try { return Number(localStorage.getItem('engulfed.' + key)) || fallback; } catch { return fallback; } },
+            set(key, value) { try { localStorage.setItem('engulfed.' + key, value); } catch { /* private mode */ } }
+        };
+
+        let board, scores, target, movesLeft;
+        let level = store.get('level', 1);
+        let best = Math.max(level, store.get('best', 1));
+        let selected = -1;
+        let hinted = null;
+        let busy = false;
+        let run = 0; // changes on every new board, so late timers from an old one do nothing
+        const tweens = [], sparks = [], floaters = [];
+
+        /* ---------- Page elements ---------- */
+        // One shape per color, so the game doesn't rely on color alone.
+        const SHAPES = ['M6 0 12 11H0Z', 'M1 1H11V11H1Z', 'M6 0A6 6 0 1 1 6 12 6 6 0 1 1 6 0Z', 'M6 0 12 6 6 12 0 6Z'];
+        const goalEls = COLORS.map((name, i) => {
+            const el = document.createElement('div');
+            el.className = 'goal';
+            el.style.setProperty('--c', `var(--${name})`);
+            el.innerHTML = `<svg viewBox="0 0 12 12" role="img" aria-label="${name}"><path d="${SHAPES[i]}"/></svg><span></span><small></small><div class="bar"><i></i></div>`;
+            $('goals').append(el);
+            return el;
+        });
+        const cellEls = Array.from({ length: SIZE * SIZE }, (_, i) => {
+            const el = document.createElement('button');
+            el.type = 'button';
+            el.dataset.i = i;
+            $('cells').append(el);
+            return el;
+        });
+
+        function updateUI() {
+            $('level').textContent = level;
+            $('best').textContent = best;
+            $('moves').textContent = movesLeft;
+            $('moves-box').classList.toggle('low', movesLeft <= 3);
+            goalEls.forEach((el, i) => {
+                el.querySelector('span').textContent = scores[i];
+                el.querySelector('small').textContent = scores[i] >= target ? '' : '/' + target;
+                el.querySelector('i').style.transform = `scaleX(${Math.min(1, scores[i] / target)})`;
+                el.classList.toggle('done', scores[i] >= target);
+            });
+            cellEls.forEach((el, i) => {
+                el.setAttribute('aria-label', `Row ${Math.floor(i / SIZE) + 1}, column ${i % SIZE + 1}: ${COLORS[board[i].color]} ${board[i].value}`);
+                el.setAttribute('aria-pressed', i === selected);
+            });
+        }
+
+        const say = text => { $('msg').textContent = text; };
+        const buzz = pattern => { if (navigator.vibrate) navigator.vibrate(pattern); };
+
+        let onDialogClose = () => {};
+        function showDialog(title, html, buttons, onClose) {
+            const last = buttons.length - 1;
+            $('dlg-title').textContent = title;
+            $('dlg-body').innerHTML = html;
+            $('dlg-actions').innerHTML = buttons.map(([value, text], i) =>
+                `<button class="btn ${i === last ? 'primary' : ''}" value="${value}" ${i === last ? 'autofocus' : ''}>${text}</button>`).join('');
+            onDialogClose = onClose || (() => {});
+            $('dialog').returnValue = '';
+            $('dialog').showModal();
+        }
+        $('dialog').addEventListener('close', () => onDialogClose($('dialog').returnValue));
+
+        /* ---------- Game flow ---------- */
+        function startLevel(n) {
+            run++;
+            level = n;
+            best = Math.max(best, level);
+            store.set('level', level);
+            store.set('best', best);
+            const config = levelConfig(level);
+            target = config.target;
+            movesLeft = config.moves;
+            scores = COLORS.map(() => 0);
+            board = newBoard();
+            selected = -1;
+            hinted = null;
+            busy = false;
+            tweens.length = sparks.length = floaters.length = 0;
+            board.forEach((tile, i) => ignite(tile, i * 12));
+            say(`Bring every color to ${target}.`);
+            updateUI();
+        }
+
+        const moveBetween = (a, b) => findMoves(board).find(m => (m.a === a && m.b === b) || (m.a === b && m.b === a));
+
+        function tap(i) {
+            if (busy) return;
+            hinted = null;
+            const move = selected >= 0 && moveBetween(selected, i);
+            if (move) return play(move);
+            selected = selected === i ? -1 : i;
+            if (selected >= 0) {
+                const hasPartner = findMoves(board).some(m => m.a === i || m.b === i);
+                say(hasPartner ? 'Now tap a ringed fire.' : 'No partner two squares away. Try another fire.');
+            } else say('');
+            updateUI();
+        }
+
+        function swipe(i, dx, dy) {
+            if (busy) return;
+            hinted = null;
+            selected = -1;
+            const col = i % SIZE + dx * 2, row = Math.floor(i / SIZE) + dy * 2;
+            const inside = col >= 0 && col < SIZE && row >= 0 && row < SIZE;
+            const move = inside && moveBetween(i, row * SIZE + col);
+            if (move) return play(move);
+            const tile = board[i];
+            tween(220, p => { tile.ox = Math.sin(p * Math.PI * 4) * .07 * (1 - p); });
+            say('The fire two squares that way must be the same color.');
+            updateUI();
+        }
+
+        function play(move) {
+            const { a, mid, b } = move;
+            const result = engulfResult(board, move);
+            const [tileA, tileMid, tileB] = [board[a], board[mid], board[b]];
+            const thisRun = run;
+            busy = true;
+            selected = -1;
+            movesLeft--;
+            buzz(8);
+
+            const stepX = mid - a === 1 ? 1 : 0, stepY = 1 - stepX;
+            tween(260, p => {
+                const e = p * p;
+                tileA.ox = stepX * e; tileA.oy = stepY * e;
+                tileB.ox = -stepX * e; tileB.oy = -stepY * e;
+                tileMid.scale = 1 - .6 * e;
+            }, () => {
+                const merged = { color: result.color, value: result.value, scale: 1 };
+                board[mid] = merged;
+                board[a] = newTile();
+                board[b] = newTile();
+                ignite(board[a], 120);
+                ignite(board[b], 120);
+                tween(320, p => { merged.scale = 1 + Math.sin(p * Math.PI) * .28; });
+                burst(mid, result.color, result.bonus ? 34 : 18);
+                floaters.push({ i: mid, text: '+' + result.value, age: 0 });
+                buzz(result.bonus ? [20, 40, 30] : 18);
+
+                scores[result.color] += result.value;
+                const name = COLORS[result.color];
+                say(result.bonus ? `Flare-up! Three ${name} fires doubled to ${result.value}.` : `${name[0].toUpperCase() + name.slice(1)} grew to ${result.value}.`);
+                busy = false;
+                finishMove(thisRun);
+                updateUI();
+            });
+            updateUI();
+        }
+
+        function finishMove(thisRun) {
+            const won = scores.every(s => s >= target);
+            if (won || movesLeft === 0) {
+                busy = true;
+                setTimeout(() => { if (run === thisRun) endLevel(won, thisRun); }, 700);
+            } else if (!findMoves(board).length) {
+                shuffleBoard(board);
+                board.forEach((tile, i) => ignite(tile, i * 12));
+                say('No matches left, so the fires were shuffled.');
+            }
+        }
+
+        function endLevel(won, thisRun) {
+            // Help or Restart may be open. Let it finish closing before showing the result.
+            if ($('dialog').open) {
+                $('dialog').addEventListener('close', () => { if (run === thisRun) endLevel(won, thisRun); }, { once: true });
+                return;
+            }
+            if (won) {
+                showDialog(`Level ${level} complete`, `<p>Every color reached ${target} with ${movesLeft} ${movesLeft === 1 ? 'move' : 'moves'} to spare.</p>`,
+                    [['next', 'Next level']], () => startLevel(level + 1));
+            } else {
+                const missing = COLORS.map((c, i) => [c, target - scores[i]]).filter(([, n]) => n > 0).map(([c, n]) => `${c} needed ${n} more`);
+                showDialog('Burned out', `<p>Out of moves: ${missing.join(', ')}.</p>`, [['retry', 'Try again']], () => startLevel(level));
+            }
+        }
+
+        function showHelp() {
+            showDialog('How to play', `
+                <p>Find two fires of the same color with one square between them. Swipe one toward the other, or tap both.</p>
+                <p>They engulf the fire in the middle. It takes their color, and all three numbers add together. New fires ignite where the outer two were.</p>
+                <p><b>Flare-up:</b> if the middle is the same color too, the total doubles.</p>
+                <p>Each new number counts toward its color's goal. Fill all four goals before you run out of moves.</p>`,
+                [['ok', 'Play']]);
+        }
+
+        /* ---------- Input ---------- */
+        let press = null, swiped = false;
+        $('cells').addEventListener('pointerdown', e => {
+            const el = e.target.closest('button');
+            if (!el || !e.isPrimary) return;
+            swiped = false;
+            press = { i: +el.dataset.i, x: e.clientX, y: e.clientY };
+        });
+        addEventListener('pointermove', e => {
+            if (!press || !e.isPrimary) return;
+            const dx = e.clientX - press.x, dy = e.clientY - press.y;
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < cell * .35) return;
+            const i = press.i;
+            press = null;
+            swiped = true;
+            if (Math.abs(dx) > Math.abs(dy)) swipe(i, Math.sign(dx), 0); else swipe(i, 0, Math.sign(dy));
+        });
+        for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { press = null; });
+        // Taps use click so keyboards and screen readers work too; a swipe's trailing click is ignored
+        $('cells').addEventListener('click', e => {
+            const el = e.target.closest('button');
+            if (el && !(swiped && e.detail)) tap(+el.dataset.i);
+        });
+        $('cells').addEventListener('keydown', e => {
+            const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -SIZE, ArrowDown: SIZE }[e.key];
+            const next = step && cellEls[+e.target.dataset.i + step];
+            if (next) { e.preventDefault(); next.focus(); }
+        });
+        $('hint-btn').addEventListener('click', () => {
+            if (busy) return;
+            const moves = findMoves(board);
+            selected = -1;
+            hinted = moves[Math.floor(Math.random() * moves.length)];
+            say('Match the two ringed fires.');
+            updateUI();
+        });
+        $('restart-btn').addEventListener('click', () => {
+            showDialog('Restart?', '<p>Replay this level with a new board, or go back to level 1.</p>',
+                [['first', 'Level 1'], ['cancel', 'Cancel'], ['level', 'This level']],
+                choice => { if (choice === 'first') startLevel(1); else if (choice === 'level') startLevel(level); });
+        });
+        $('help-btn').addEventListener('click', showHelp);
+
+        /* ---------- Fire rendering ---------- */
+        const canvas = $('fire'), ctx = canvas.getContext('2d');
+        const RGB = [[255, 52, 36], [32, 205, 88], [44, 124, 255], [255, 188, 20]];
+        const HOT = [[255, 140, 96], [165, 255, 150], [130, 215, 255], [255, 240, 130]];
+        const GROUND = ['#4a130f', '#0d3b1d', '#10295c', '#4d3a08'];
+        const EMBERS = 3;
+        let cell = 60, pad = 20;
+
+        function sprite([r, g, b]) {
+            const c = document.createElement('canvas');
+            c.width = c.height = 64;
+            const x = c.getContext('2d');
+            const grad = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+            grad.addColorStop(0, `rgba(${r},${g},${b},.85)`);
+            grad.addColorStop(.45, `rgba(${r},${g},${b},.4)`);
+            grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+            x.fillStyle = grad;
+            x.fillRect(0, 0, 64, 64);
+            return c;
+        }
+        const outerSprites = RGB.map(sprite), hotSprites = HOT.map(sprite);
+        const shapePaths = SHAPES.map(d => new Path2D(d));
+
+        function tween(ms, update, done, delay = 0) { tweens.push({ ms, update, done, t: -delay }); }
+        function ignite(tile, delay) {
+            tile.scale = 0;
+            tween(280, p => { tile.scale = 1 - (1 - p) ** 3; }, null, delay);
+        }
+        function burst(i, color, count) {
+            if (reduceMotion.matches) return;
+            for (let n = 0; n < count; n++) {
+                const angle = Math.random() * Math.PI * 2, speed = 1 + Math.random() * 2.5;
+                sparks.push({ x: i % SIZE + .5, y: Math.floor(i / SIZE) + .5, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 1, age: 0, color });
+            }
+        }
+
+        function resize() {
+            const box = $('stage').getBoundingClientRect();
+            const size = Math.floor(Math.min(box.width, box.height, 540) / SIZE) * SIZE;
+            if (size <= 0) return;
+            const dpr = Math.min(devicePixelRatio || 1, 2);
+            cell = size / SIZE;
+            pad = Math.round(cell * .3);
+            $('board').style.width = $('board').style.height = size + 'px';
+            const full = size + pad * 2;
+            canvas.style.cssText = `left:${-pad}px;top:${-pad}px;width:${full}px;height:${full}px`;
+            canvas.width = canvas.height = Math.round(full * dpr);
+            ctx.setTransform(canvas.width / full, 0, 0, canvas.width / full, 0, 0);
+            ctx.translate(pad, pad);
+        }
+
+        // One pointed tongue of flame, added to the current path. x, y is the middle of its base.
+        function tongue(x, y, w, height, sway) {
+            const tipX = x + sway, tipY = y - height;
+            ctx.moveTo(tipX, tipY);
+            ctx.bezierCurveTo(tipX + w * .1, y - height * .65, x + w * .55, y - height * .5, x + w * .5, y - height * .2);
+            ctx.bezierCurveTo(x + w * .45, y + height * .05, x - w * .45, y + height * .05, x - w * .5, y - height * .2);
+            ctx.bezierCurveTo(x - w * .55, y - height * .5, tipX - w * .2, y - height * .6, tipX, tipY);
+        }
+
+        function drawFlame(tile, i, time) {
+            if (tile.scale < .02) return;
+            const x = (i % SIZE + .5 + (tile.ox || 0)) * cell;
+            const y = (Math.floor(i / SIZE) + .91 + (tile.oy || 0)) * cell;
+            // Bigger numbers burn larger, levelling off so they stay near their square
+            const s = Math.min(1.08, .84 + Math.log2(tile.value) * .04) * tile.scale * cell;
+            const t = time * 5 + i * 2.4;
+            const flick = n => Math.sin(t * (1 + n * .23) + n * 2.1) * .6 + Math.sin(t * 1.9 + n * 4.3) * .4;
+
+            ctx.globalAlpha = .55;
+            ctx.drawImage(outerSprites[tile.color], x - s * .6, y - s * 1.02, s * 1.2, s * 1.2);
+            ctx.globalAlpha = 1;
+
+            ctx.fillStyle = `rgb(${RGB[tile.color]})`;
+            ctx.beginPath();
+            tongue(x - s * .2, y, s * .42, s * (.6 + flick(1) * .07), s * (-.07 + flick(2) * .04));
+            tongue(x + s * .2, y, s * .42, s * (.66 + flick(3) * .07), s * (.07 + flick(4) * .04));
+            tongue(x, y, s * .66, s * (.92 + flick(5) * .06), s * flick(6) * .07);
+            ctx.fill();
+
+            ctx.fillStyle = `rgb(${HOT[tile.color]})`;
+            ctx.beginPath();
+            tongue(x, y - s * .02, s * .44, s * (.6 + flick(7) * .07), s * flick(8) * .05);
+            ctx.fill();
+
+            for (let n = 0; n < EMBERS; n++) {
+                const life = (time * (.5 + n * .13) + i * .37 + n * .41) % 1;
+                const size = s * .16 * (1 - life);
+                ctx.globalAlpha = 1 - life;
+                ctx.drawImage(hotSprites[tile.color], x + Math.sin(i * 5 + n * 2.6 + life * 3) * s * .32 - size / 2, y - s * (.45 + life * .6), size, size);
+            }
+            ctx.globalAlpha = 1;
+        }
+
+        function roundedRect(i, inset) {
+            const x = (i % SIZE) * cell + inset, y = Math.floor(i / SIZE) * cell + inset, s = cell - inset * 2, r = cell * .18;
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.arcTo(x + s, y, x + s, y + s, r);
+            ctx.arcTo(x + s, y + s, x, y + s, r);
+            ctx.arcTo(x, y + s, x, y, r);
+            ctx.arcTo(x, y, x + s, y, r);
+            ctx.closePath();
+        }
+        function ring(i, alpha, width) {
+            ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
+            ctx.lineWidth = width;
+            roundedRect(i, 4);
+            ctx.stroke();
+        }
+        function label(text, x, y, size) {
+            ctx.font = `800 ${size}px ui-rounded, "SF Pro Rounded", system-ui, "Segoe UI", Roboto, sans-serif`;
+            ctx.lineWidth = size * .24;
+            ctx.strokeStyle = 'rgba(18,8,4,.85)';
+            ctx.strokeText(text, x, y);
+            ctx.fillStyle = '#fff';
+            ctx.fillText(text, x, y);
+        }
+
+        function draw(time) {
+            ctx.clearRect(-pad, -pad, cell * SIZE + pad * 2, cell * SIZE + pad * 2);
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.lineJoin = 'round';
+
+            board.forEach((tile, i) => {
+                ctx.fillStyle = GROUND[tile.color];
+                roundedRect(i, 3);
+                ctx.fill();
+            });
+
+            const flameTime = reduceMotion.matches ? 3 : time;
+            board.forEach((tile, i) => drawFlame(tile, i, flameTime));
+            ctx.globalCompositeOperation = 'lighter';
+            for (const s of sparks) {
+                const size = cell * .3 * (1 - s.age);
+                ctx.globalAlpha = 1 - s.age;
+                ctx.drawImage(hotSprites[s.color], s.x * cell - size / 2, s.y * cell - size / 2, size, size);
+            }
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.globalAlpha = 1;
+
+            board.forEach((tile, i) => {
+                if (tile.scale < .05) return;
+                const x = (i % SIZE + .5 + (tile.ox || 0)) * cell, y = (Math.floor(i / SIZE) + .6 + (tile.oy || 0)) * cell;
+                const digits = String(tile.value).length;
+                label(tile.value, x, y, cell * (digits < 3 ? .42 : 1.15 / digits) * tile.scale);
+                ctx.save();
+                ctx.translate(x - cell * .39, y + cell * .15);
+                ctx.scale(cell * .013, cell * .013);
+                ctx.fillStyle = `rgb(${HOT[tile.color]})`;
+                ctx.fill(shapePaths[tile.color]);
+                ctx.restore();
+            });
+
+            const pulse = reduceMotion.matches ? 1 : .65 + Math.sin(time * 6) * .35;
+            if (selected >= 0) {
+                ring(selected, 1, 4);
+                for (const m of findMoves(board)) {
+                    if (m.a !== selected && m.b !== selected) continue;
+                    const other = m.a === selected ? m.b : m.a;
+                    ring(other, pulse, 3);
+                    // Preview what this match would make
+                    label('=' + engulfResult(board, m).value, (other % SIZE + .7) * cell, (Math.floor(other / SIZE) + .2) * cell, cell * .21);
+                }
+            } else if (hinted) {
+                ring(hinted.a, pulse, 4);
+                ring(hinted.b, pulse, 4);
+            }
+
+            for (const f of floaters) {
+                ctx.globalAlpha = 1 - f.age ** 3;
+                label(f.text, (f.i % SIZE + .5) * cell, (Math.floor(f.i / SIZE) + .15 - f.age * .4) * cell, cell * .34);
+            }
+            ctx.globalAlpha = 1;
+        }
+
+        let last = performance.now();
+        function frame(now) {
+            requestAnimationFrame(frame);
+            const elapsed = now - last;
+            // Idle flames run at about 30fps to save battery; moves animate at full rate
+            if (elapsed < 30 && !tweens.length && !sparks.length && !floaters.length) return;
+            last = now;
+            const ms = Math.max(0, Math.min(elapsed, 100)), dt = ms / 1000;
+            for (const t of [...tweens]) {
+                t.t += ms;
+                if (t.t < 0) continue;
+                const p = Math.min(1, t.t / t.ms);
+                t.update(p);
+                if (p === 1) {
+                    tweens.splice(tweens.indexOf(t), 1);
+                    if (t.done) t.done();
+                }
+            }
+            for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 2 * dt; s.age += dt * 1.6; }
+            for (const f of floaters) f.age += dt * 1.1;
+            for (const list of [sparks, floaters]) {
+                for (let i = list.length - 1; i >= 0; i--) if (list[i].age >= 1) list.splice(i, 1);
+            }
+            draw(now / 1000);
+        }
+
+        startLevel(level);
+        resize();
+        new ResizeObserver(() => { resize(); draw(last / 1000); }).observe($('stage'));
+        requestAnimationFrame(frame);
+        if (!store.get('seen', 0)) { store.set('seen', 1); showHelp(); }
+    </script>
+</body>
+
+</html>
