@@ -81,6 +81,8 @@
 
         .msg { grid-area: msg; min-height: 40px; display: grid; place-items: center; text-align: center; font-size: 15px; line-height: 1.3; color: var(--muted); }
 
+        .msg.lesson { min-height: 66px; font-size: 17px; font-weight: 600; color: var(--text); }
+
         .controls { grid-area: controls; display: flex; gap: 8px; }
         .btn {
             flex: 1;
@@ -247,6 +249,8 @@
         let hinted = null;
         let holding = -1; // fire being held, which spreads on release
         let busy = false;
+        let lesson = -1; // step of the practice lesson, or -1 in a real run
+        let paused = null; // the run to return to after the lesson
         let run = 0; // changes on every new board, so late timers from an old one do nothing
         const tweens = [], sparks = [], floaters = [];
 
@@ -261,7 +265,16 @@
             return el;
         });
 
-        const canSpread = i => spreadResult(board, i, spreadCost(spreads));
+        // The lesson: three scripted moves on a fixed board. `spawn` is what ignites after each one.
+        const LESSON_BOARD = [2, 1, 3, 2, 1, 3, 2, 0, 1, 3, 1, 0, 2, 0, 1, 2, 3, 0, 3, 2, 1, 2, 3, 1, 3];
+        const LESSON = [
+            { move: { a: 11, mid: 12, b: 13 }, spawn: [3, 1], text: 'Swipe one ringed red fire toward the other, or tap both.' },
+            { move: { a: 7, mid: 12, b: 17 }, spawn: [0, 0], text: 'Red grew to 2, and the blue was lost. Now match around your red 2.' },
+            { move: { a: 7, mid: 12, b: 17 }, spawn: [2, 3], text: 'Flare-up! A middle of the same color counts twice. Trap your 6 the same way.' }
+        ];
+        const openMoves = () => lesson >= 0 ? (LESSON[lesson] ? [LESSON[lesson].move] : []) : findMoves(board);
+
+        const canSpread = i => lesson >= 0 ? null : spreadResult(board, i, spreadCost(spreads));
 
         function updateUI() {
             const matches = findMoves(board).length, next = nextMilestone(peak), cost = spreadCost(spreads);
@@ -273,6 +286,8 @@
             $('goal').querySelector('small').textContent = '/' + next;
             $('goal').querySelector('i').style.transform = `scaleX(${peak / next})`;
             $('spread-btn').textContent = `Spread ${cost}+`;
+            $('restart-btn').textContent = lesson >= 0 ? 'Skip' : 'Restart';
+            $('msg').classList.toggle('lesson', lesson >= 0);
             $('spread-btn').disabled = busy || selected < 0 || !canSpread(selected);
             cellEls.forEach((el, i) => {
                 el.setAttribute('aria-label', `Row ${Math.floor(i / SIZE) + 1}, column ${i % SIZE + 1}: ${COLORS[board[i].color]} ${board[i].value}`);
@@ -299,10 +314,8 @@
 
         /* ---------- Game flow ---------- */
         // The run is saved after every move, so closing the page doesn't lose it.
-        function saveRun() {
-            const tiles = board.map(({ color, value }) => ({ color, value }));
-            store.set('run', JSON.stringify({ board: tiles, peak, turns, spreads, newBest }));
-        }
+        const runState = () => ({ board: board.map(({ color, value }) => ({ color, value })), peak, turns, spreads, newBest });
+        const saveRun = () => store.set('run', JSON.stringify(runState()));
 
         // The saved run, or null if there isn't a usable one.
         function loadRun() {
@@ -315,6 +328,15 @@
         }
 
         function startRun(saved) {
+            lesson = -1;
+            setBoard(saved);
+            say(turns ? 'Welcome back. Your run is right where you left it.' : 'Grow the biggest fire you can. Keep matches open.');
+            saveRun();
+            checkEnd(run);
+            updateUI();
+        }
+
+        function setBoard(saved) {
             run++;
             board = saved ? saved.board : newBoard();
             peak = saved ? saved.peak : 1;
@@ -327,26 +349,67 @@
             busy = false;
             tweens.length = sparks.length = floaters.length = 0;
             board.forEach((tile, i) => ignite(tile, i * 12));
-            say(turns ? 'Welcome back. Your run is right where you left it.' : 'Grow the biggest fire you can. Keep matches open.');
-            saveRun();
-            checkEnd(run);
+        }
+
+        function startLesson() {
+            if (lesson < 0) paused = turns ? runState() : null;
+            lesson = 0;
+            setBoard({ board: LESSON_BOARD.map(color => ({ color, value: 1 })), peak: 1, turns: 0, spreads: 0 });
+            say(LESSON[0].text);
             updateUI();
         }
 
-        const moveBetween = (a, b) => findMoves(board).find(m => (m.a === a && m.b === b) || (m.a === b && m.b === a));
+        function endLesson() {
+            store.set('seen.endless', 1);
+            startRun(loadRun() || paused);
+        }
+
+        function nextLessonStep(thisRun) {
+            peak = biggestFire(board);
+            lesson++;
+            if (LESSON[lesson]) return say(LESSON[lesson].text);
+            busy = true;
+            say(`${peak}! That is how you grow a huge fire.`);
+            setTimeout(() => {
+                if (run !== thisRun) return;
+                showDialog('You are ready', '<p>Grow the biggest fire you can. The run ends when you have no moves left, so keep matches open.</p>',
+                    [['ok', 'Start']], endLesson);
+            }, 1400);
+        }
+
+        // Explains Spread once, the first time a fire is big enough for it.
+        function introduceSpread(thisRun) {
+            if (store.get('seen.spread', 0)) return;
+            setTimeout(() => {
+                const ready = () => board.findIndex((tile, i) => canSpread(i));
+                if (run !== thisRun || busy || holding >= 0 || $('dialog').open || ready() < 0 || store.get('seen.spread', 0)) return;
+                store.set('seen.spread', 1);
+                press = null;
+                clearTimeout(holdTimer);
+                showDialog('New move: Spread', `<p>Your ${board[ready()].value} is big enough to spread. Hold it to split its number among the fires touching it.</p>
+                    <p>It dies, and a different color ignites there. Save it for when you are running out of matches: each spread doubles the size the next one needs.</p>`,
+                    [['ok', 'Got it']], () => {
+                        hinted = { a: ready(), b: ready() };
+                        say(findMoves(board).length ? 'The ringed fire can spread. Hold it now, or keep growing it.' : STUCK);
+                    });
+            }, 800);
+        }
+
+        const moveBetween = (a, b) => openMoves().find(m => (m.a === a && m.b === b) || (m.a === b && m.b === a));
 
         function tap(i) {
             if (busy) return;
             hinted = null;
             const move = selected >= 0 && moveBetween(selected, i);
             if (move) return play(move);
+            if (lesson >= 0 && !openMoves().some(m => m.a === i || m.b === i)) return say('Use the two ringed fires.');
             selected = selected === i ? -1 : i;
             if (selected >= 0) {
-                const hasPartner = findMoves(board).some(m => m.a === i || m.b === i);
+                const hasPartner = openMoves().some(m => m.a === i || m.b === i);
                 const spreadable = canSpread(i);
                 say(hasPartner ? (spreadable ? 'Tap a ringed fire, or hold this one to spread it.' : 'Now tap a ringed fire.')
                     : spreadable ? 'No partner two squares away. Hold this fire to spread it.' : 'No partner two squares away. Try another fire.');
-            } else say('');
+            } else say(lesson >= 0 ? LESSON[lesson].text : '');
             updateUI();
         }
 
@@ -360,7 +423,7 @@
             if (move) return play(move);
             const tile = board[i];
             tween(220, p => { tile.ox = Math.sin(p * Math.PI * 4) * .07 * (1 - p); });
-            say('The fire two squares that way must be the same color.');
+            say(lesson >= 0 ? 'Swipe one ringed fire toward the other.' : 'The fire two squares that way must be the same color.');
             updateUI();
         }
 
@@ -383,12 +446,13 @@
             }, () => {
                 const merged = { color: result.color, value: result.value, scale: 1 };
                 board[mid] = merged;
-                board[a] = newTile();
-                board[b] = newTile();
+                const spawn = lesson >= 0 && LESSON[lesson].spawn;
+                board[a] = spawn ? { color: spawn[0], value: 1 } : newTile();
+                board[b] = spawn ? { color: spawn[1], value: 1 } : newTile();
                 ignite(board[a], 120);
                 ignite(board[b], 120);
                 tween(320, p => { merged.scale = 1 + Math.sin(p * Math.PI) * .28; });
-                burst(mid, result.color, result.bonus ? 34 : 18);
+                burst(mid, result.color, (result.bonus ? 34 : 18) + stageOf(result.value) * 8);
                 floaters.push({ i: mid, text: result.lost ? '-' + result.lost : '=' + result.value, age: 0 });
                 buzz(result.bonus ? [20, 40, 30] : 18);
 
@@ -434,6 +498,7 @@
 
         // `grown` is the square whose fire grew most this move.
         function finishMove(thisRun, grown) {
+            if (lesson >= 0) return nextLessonStep(thisRun);
             const milestone = nextMilestone(peak);
             peak = Math.max(peak, biggestFire(board));
             if (peak > best) {
@@ -448,6 +513,7 @@
             }
             saveRun();
             checkEnd(thisRun);
+            introduceSpread(thisRun);
         }
 
         function checkEnd(thisRun) {
@@ -477,7 +543,7 @@
                 <p><b>If the middle is another color,</b> it dies and its number is lost.</p>
                 <p><b>Spread:</b> hold a fire of ${SPREAD_COST} or more to kill it and split its number among the fires touching it. A different color ignites in its place, which can open new matches. Each spread doubles the size the next one needs. Let go to spread, or slide away to cancel.</p>
                 <p>Play as long as you can. The run ends when there are no matches left and no fire big enough to spread.</p>`,
-                [['ok', 'Play']]);
+                [['lesson', 'Practice'], ['ok', 'Play']], choice => { if (choice === 'lesson') startLesson(); });
         }
 
         /* ---------- Input ---------- */
@@ -541,13 +607,14 @@
         });
         $('hint-btn').addEventListener('click', () => {
             if (busy) return;
-            const moves = findMoves(board);
+            const moves = openMoves();
             selected = -1;
             hinted = moves.length ? moves[Math.floor(Math.random() * moves.length)] : null;
             say(hinted ? 'Match the two ringed fires.' : STUCK);
             updateUI();
         });
         $('restart-btn').addEventListener('click', () => {
+            if (lesson >= 0) return endLesson();
             if (!turns) return startRun();
             showDialog('Restart?', '<p>This run will end and a new board will start.</p>',
                 [['cancel', 'Cancel'], ['restart', 'Restart']], choice => { if (choice === 'restart') startRun(); });
@@ -560,7 +627,9 @@
         const RGB = [[255, 52, 36], [32, 205, 88], [44, 124, 255], [255, 188, 20]];
         const HOT = [[255, 140, 96], [165, 255, 150], [130, 215, 255], [255, 240, 130]];
         const GROUND = ['#4a130f', '#0d3b1d', '#10295c', '#4d3a08'];
-        const EMBERS = 3;
+        // Sizes where a fire takes on a new look: side flames, white-hot core, wide blaze, halo, inferno
+        const STAGES = [4, 16, 64, 256, 1024];
+        const stageOf = value => STAGES.filter(size => value >= size).length;
         let cell = 60, pad = 20;
 
         function sprite([r, g, b]) {
@@ -597,7 +666,7 @@
             if (size <= 0) return;
             const dpr = Math.min(devicePixelRatio || 1, 2);
             cell = size / SIZE;
-            pad = Math.round(cell * .3);
+            pad = Math.round(cell * .7); // room for the glow of the biggest fires
             $('board').style.width = $('board').style.height = size + 'px';
             const full = size + pad * 2;
             canvas.style.cssText = `left:${-pad}px;top:${-pad}px;width:${full}px;height:${full}px`;
@@ -615,34 +684,57 @@
             ctx.bezierCurveTo(x - w * .55, y - height * .5, tipX - w * .2, y - height * .6, tipX, tipY);
         }
 
-        function drawFlame(tile, i, time) {
+        // Called twice per fire: every glow goes down before any flame, so glows don't tint the neighbors.
+        function drawFlame(tile, i, time, glowOnly) {
             if (tile.scale < .02) return;
             const x = (i % SIZE + .5 + (tile.ox || 0)) * cell;
             const y = (Math.floor(i / SIZE) + .91 + (tile.oy || 0)) * cell;
-            // Bigger numbers burn larger, levelling off so they stay near their square
-            const s = Math.min(1.08, .84 + Math.log2(tile.value) * .04) * tile.scale * cell;
+            // Bigger numbers burn larger, levelling off at 1024 so they stay near their square
+            const stage = stageOf(tile.value);
+            const s = Math.min(1.2, .62 + Math.log2(tile.value) * .058) * tile.scale * cell;
             const t = time * 5 + i * 2.4;
             const flick = n => Math.sin(t * (1 + n * .23) + n * 2.1) * .6 + Math.sin(t * 1.9 + n * 4.3) * .4;
 
-            ctx.globalAlpha = .55;
-            ctx.drawImage(outerSprites[tile.color], x - s * .6, y - s * 1.02, s * 1.2, s * 1.2);
-            ctx.globalAlpha = 1;
+            if (glowOnly) {
+                const glow = 1.2 + stage * .1 + (stage >= 4 ? flick(9) * .06 : 0);
+                ctx.globalAlpha = .45 + stage * .07;
+                ctx.drawImage(outerSprites[tile.color], x - s * glow / 2, y - s * (.42 + glow / 2), s * glow, s * glow);
+                ctx.globalAlpha = 1;
+                return;
+            }
 
             ctx.fillStyle = `rgb(${RGB[tile.color]})`;
             ctx.beginPath();
-            tongue(x - s * .2, y, s * .42, s * (.6 + flick(1) * .07), s * (-.07 + flick(2) * .04));
-            tongue(x + s * .2, y, s * .42, s * (.66 + flick(3) * .07), s * (.07 + flick(4) * .04));
+            if (stage >= 3) {
+                tongue(x - s * .31, y, s * .34, s * (.5 + flick(10) * .08), s * (-.1 + flick(11) * .04));
+                tongue(x + s * .31, y, s * .34, s * (.54 + flick(12) * .08), s * (.1 + flick(13) * .04));
+            }
+            if (stage >= 1) {
+                tongue(x - s * .2, y, s * .42, s * (.6 + flick(1) * .07), s * (-.07 + flick(2) * .04));
+                tongue(x + s * .2, y, s * .42, s * (.66 + flick(3) * .07), s * (.07 + flick(4) * .04));
+            }
             tongue(x, y, s * .66, s * (.92 + flick(5) * .06), s * flick(6) * .07);
             ctx.fill();
 
             ctx.fillStyle = `rgb(${HOT[tile.color]})`;
             ctx.beginPath();
+            if (stage >= 3) {
+                tongue(x - s * .2, y - s * .02, s * .26, s * (.4 + flick(14) * .07), s * -.06);
+                tongue(x + s * .2, y - s * .02, s * .26, s * (.44 + flick(15) * .07), s * .06);
+            }
             tongue(x, y - s * .02, s * .44, s * (.6 + flick(7) * .07), s * flick(8) * .05);
             ctx.fill();
 
-            for (let n = 0; n < EMBERS; n++) {
+            if (stage >= 2) {
+                ctx.fillStyle = '#fffbe9';
+                ctx.beginPath();
+                tongue(x, y - s * .04, s * (.2 + stage * .03), s * (.3 + stage * .05 + flick(16) * .05), s * flick(8) * .04);
+                ctx.fill();
+            }
+
+            for (let n = 0; n < 2 + stage * 2; n++) {
                 const life = (time * (.5 + n * .13) + i * .37 + n * .41) % 1;
-                const size = s * .16 * (1 - life);
+                const size = s * (.15 + stage * .015) * (1 - life);
                 ctx.globalAlpha = 1 - life;
                 ctx.drawImage(hotSprites[tile.color], x + Math.sin(i * 5 + n * 2.6 + life * 3) * s * .32 - size / 2, y - s * (.45 + life * .6), size, size);
             }
@@ -684,10 +776,20 @@
                 ctx.fillStyle = GROUND[tile.color];
                 roundedRect(i, 3);
                 ctx.fill();
+                // From 64 up, the square itself is lit and edged in the fire's color
+                const stage = stageOf(tile.value);
+                if (stage < 3) return;
+                ctx.globalAlpha = .12 + stage * .06;
+                ctx.fillStyle = `rgb(${RGB[tile.color]})`;
+                ctx.fill();
+                ctx.globalAlpha = 1;
+                ctx.strokeStyle = stage === 5 ? '#fffbe9' : `rgb(${HOT[tile.color]})`;
+                ctx.lineWidth = stage - 1;
+                ctx.stroke();
             });
 
             const flameTime = reduceMotion.matches ? 3 : time;
-            board.forEach((tile, i) => drawFlame(tile, i, flameTime));
+            for (const glowOnly of [true, false]) board.forEach((tile, i) => drawFlame(tile, i, flameTime, glowOnly));
             ctx.globalCompositeOperation = 'lighter';
             for (const s of sparks) {
                 const size = cell * .3 * (1 - s.age);
@@ -701,11 +803,14 @@
                 if (tile.scale < .05) return;
                 const x = (i % SIZE + .5 + (tile.ox || 0)) * cell, y = (Math.floor(i / SIZE) + .6 + (tile.oy || 0)) * cell;
                 const digits = String(tile.value).length;
-                label(tile.value, x, y, cell * (digits < 3 ? .42 : 1.15 / digits) * tile.scale);
+                label(tile.value, x, y, cell * Math.min(.34 + stageOf(tile.value) * .05, 1.2 / digits) * tile.scale);
                 ctx.save();
                 ctx.translate(x - cell * .39, y + cell * .15);
                 ctx.scale(cell * .013, cell * .013);
                 ctx.fillStyle = `rgb(${HOT[tile.color]})`;
+                ctx.lineWidth = 4;
+                ctx.strokeStyle = 'rgba(18,8,4,.8)';
+                ctx.stroke(shapePaths[tile.color]);
                 ctx.fill(shapePaths[tile.color]);
                 ctx.restore();
             });
@@ -722,7 +827,7 @@
                 }
             } else if (selected >= 0) {
                 ring(selected, 1, 4);
-                for (const m of findMoves(board)) {
+                for (const m of openMoves()) {
                     if (m.a !== selected && m.b !== selected) continue;
                     const other = m.a === selected ? m.b : m.a;
                     ring(other, pulse, 3);
@@ -730,6 +835,19 @@
                     const { value, lost } = engulfResult(board, m);
                     label('=' + value, (other % SIZE + .7) * cell, (Math.floor(other / SIZE) + .2) * cell, cell * .21);
                     if (lost) label('-' + lost, (m.mid % SIZE + .7) * cell, (Math.floor(m.mid / SIZE) + .2) * cell, cell * .21);
+                }
+            } else if (lesson >= 0) {
+                if (!busy && LESSON[lesson]) {
+                    const { a, b } = LESSON[lesson].move;
+                    ring(a, pulse, 4);
+                    ring(b, pulse, 4);
+                    // A fingertip showing the swipe
+                    const p = reduceMotion.matches ? 0 : Math.min(1, (time * .7 % 1) * 1.4), e = p * p * (3 - 2 * p) * .65;
+                    const at = (n, m) => (n + (m - n) * e + .5) * cell;
+                    ctx.beginPath();
+                    ctx.arc(at(a % SIZE, b % SIZE), at(Math.floor(a / SIZE), Math.floor(b / SIZE)) + cell * .12, cell * .17, 0, Math.PI * 2);
+                    ctx.fillStyle = `rgba(255,255,255,${.6 * (1 - p ** 4)})`;
+                    ctx.fill();
                 }
             } else if (hinted) {
                 ring(hinted.a, pulse, 4);
@@ -772,11 +890,11 @@
             draw(now / 1000);
         }
 
-        startRun(loadRun());
+        const savedRun = loadRun();
+        if (savedRun || store.get('seen.endless', 0)) startRun(savedRun); else startLesson();
         resize();
         new ResizeObserver(() => { resize(); draw(last / 1000); }).observe($('stage'));
         requestAnimationFrame(frame);
-        if (!store.get('seen.endless', 0)) { store.set('seen.endless', 1); showHelp(); }
     </script>
 </body>
 

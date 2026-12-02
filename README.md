@@ -12,6 +12,8 @@ Flare Up is a fire-matching puzzle game where you close in from both sides to en
 - If the middle is another color, it dies and its number is lost.
 - **Spread:** hold a fire of 10 or more to kill it and split its number evenly among the fires touching it. A different color ignites in its place, which can open new matches. Each spread doubles the size the next one needs: 10, 20, 40 and so on.
 - Play as long as you can and grow the biggest fire. The run ends when there are no matches left and no fire big enough to spread.
+- Fires change as they grow, with new looks at 4, 16, 64, 256 and 1024.
+- The first visit starts with a three-move lesson. Replay it any time from Help, then Practice. Your run is kept.
 - Your run is saved after every move, so you can close the page and pick it up later.
 
 ## Running it locally
