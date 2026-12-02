@@ -53,8 +53,12 @@
         .moves b { display: block; font-size: 34px; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
         .moves.low b { color: var(--red); }
 
-        .goals { grid-area: goals; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+        .goals { grid-area: goals; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+        .goals .btn { min-height: 44px; padding: 0 4px; font-size: 14px; color: var(--muted); }
+        .goals .btn[aria-pressed="true"] { color: var(--text); box-shadow: inset 0 0 0 2px #ff7a2e; }
         .goal {
+            --c: #ff7a2e;
+            grid-column: span 2;
             background: var(--panel);
             border-radius: 10px;
             padding: 8px 6px 7px;
@@ -64,7 +68,6 @@
             font-variant-numeric: tabular-nums;
             white-space: nowrap;
         }
-        .goal svg { width: 12px; height: 12px; fill: var(--c); vertical-align: -1px; margin-right: 3px; }
         .goal small { color: var(--muted); font-size: 12px; font-weight: 500; }
         .bar { height: 5px; margin-top: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
         .bar i { display: block; height: 100%; background: var(--c); transform-origin: left; transform: scaleX(0); transition: transform .35s; }
@@ -74,7 +77,7 @@
         .board { position: relative; touch-action: none; }
         .board canvas { position: absolute; pointer-events: none; }
         .cells { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(5, 1fr); }
-        .cells button { all: unset; cursor: pointer; touch-action: none; border-radius: 12px; }
+        .cells button { all: unset; cursor: pointer; touch-action: none; -webkit-touch-callout: none; border-radius: 12px; }
         .cells button:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
 
         .msg { grid-area: msg; min-height: 40px; display: grid; place-items: center; text-align: center; font-size: 15px; line-height: 1.3; color: var(--muted); }
@@ -94,6 +97,9 @@
             cursor: pointer;
             touch-action: manipulation;
         }
+        .controls .btn { padding: 0 2px; font-size: 15px; }
+        .btn:disabled { opacity: .4; cursor: default; }
+        .btn[hidden] { display: none; }
         .btn:active { background: var(--line); }
         .btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
         .btn.primary { background: #ff7a2e; color: #1d0b02; }
@@ -114,13 +120,6 @@
         dialog form { display: flex; gap: 8px; margin-top: 18px; }
         dialog .btn:not(.primary) { background: var(--line); }
 
-        @media (max-width: 374px) {
-            .goals { gap: 5px; }
-            .goal { font-size: 13px; padding-inline: 3px; }
-            .goal small { font-size: 11px; }
-            .goal svg { width: 10px; height: 10px; margin-right: 2px; }
-        }
-
         /* Phone held sideways: board on the left, everything else on the right */
         @media (orientation: landscape) and (max-height: 560px) {
             .app {
@@ -128,7 +127,6 @@
                 column-gap: 20px;
                 grid-template: "board top" auto "board goals" auto "board msg" 1fr "board controls" auto / minmax(0, 1fr) minmax(250px, 340px);
             }
-            .goals { grid-template-columns: 1fr 1fr; }
         }
     </style>
 </head>
@@ -138,11 +136,17 @@
         <header class="top">
             <div>
                 <h1>Flare Up</h1>
-                <div class="sub">Level <span id="level">1</span>, best <span id="best">1</span></div>
+                <div class="sub">Level <span id="level">1</span>, best fire <span id="best">0</span></div>
             </div>
             <div class="moves" id="moves-box"><b id="moves">0</b>moves left</div>
         </header>
-        <div class="goals" id="goals"></div>
+        <div class="goals">
+            <button class="btn" id="mode-adds">Middle adds</button>
+            <button class="btn" id="mode-half">Half survives</button>
+            <button class="btn" id="mode-dies">Rival dies</button>
+            <div class="goal" id="goal">Biggest fire <span></span> <small></small><div class="bar"><i></i></div></div>
+            <button class="btn" id="spread-toggle">Spread on</button>
+        </div>
         <div class="stage" id="stage">
             <div class="board" id="board">
                 <canvas id="fire" aria-hidden="true"></canvas>
@@ -151,6 +155,7 @@
         </div>
         <div class="msg" id="msg" role="status"></div>
         <div class="controls">
+            <button class="btn" id="spread-btn">Spread</button>
             <button class="btn" id="hint-btn">Hint</button>
             <button class="btn" id="restart-btn">Restart</button>
             <button class="btn" id="help-btn">Help</button>
@@ -171,13 +176,10 @@
         const COLORS = ['red', 'green', 'blue', 'yellow'];
         const SAME_COLOR_BONUS = 2;
 
-        // Difficulty lives here: the score each color needs, and the moves allowed.
+        // Difficulty lives here: the single fire to grow, and the moves allowed.
+        // Level 1 is 32 in 20 moves, level 2 is 64 in 30, level 3 is 128 in 40, and so on.
         function levelConfig(level) {
-            const target = 10 + (level - 1) * 5;
-            // About how many moves a decent player needs (fitted to simulated games)
-            const typical = 5 * target ** .41;
-            // Spare moves on top: 60% at level 1, shrinking toward 10%
-            return { target, moves: Math.round(typical * (1.1 + .5 / Math.sqrt(level))) };
+            return { target: 32 * 2 ** (level - 1), moves: 10 + level * 10 };
         }
 
         const newTile = () => ({ color: Math.floor(Math.random() * COLORS.length), value: 1 });
@@ -196,11 +198,34 @@
             return moves;
         }
 
-        function engulfResult(board, { a, mid, b }) {
+        // What happens to a middle of another color. The numbers are what gets saved.
+        const MODES = { adds: 1, dies: 2, half: 3 };
+
+        // `lost` is how much of a rival middle is destroyed: none (adds), half rounded up (half), or all (dies).
+        // A same-color middle always adds and doubles.
+        function engulfResult(board, { a, mid, b }, mode) {
             const bonus = board[mid].color === board[a].color;
-            const sum = board[a].value + board[mid].value + board[b].value;
-            return { color: board[a].color, value: bonus ? sum * SAME_COLOR_BONUS : sum, bonus };
+            const lost = bonus || mode === 'adds' ? 0 : mode === 'half' ? Math.ceil(board[mid].value / 2) : board[mid].value;
+            const sum = board[a].value + board[mid].value + board[b].value - lost;
+            return { color: board[a].color, value: bonus ? sum * SAME_COLOR_BONUS : sum, bonus, lost };
         }
+
+        // Spreading splits a fire's number evenly among the fires touching it (not diagonally).
+        // It keeps the leftovers, and always at least 1. Returns null if the fire is too small.
+        const SPREAD_OVER = 10;
+        function spreadResult(board, i) {
+            const value = board[i].value;
+            if (value <= SPREAD_OVER) return null;
+            const to = [];
+            if (i >= SIZE) to.push(i - SIZE);
+            if (i + SIZE < SIZE * SIZE) to.push(i + SIZE);
+            if (i % SIZE > 0) to.push(i - 1);
+            if (i % SIZE < SIZE - 1) to.push(i + 1);
+            const share = Math.floor((value - 1) / to.length);
+            return { to, share, keep: value - share * to.length };
+        }
+
+        const biggestFire = board => Math.max(...board.map(tile => tile.value));
 
         function shuffleBoard(board) {
             do {
@@ -221,15 +246,20 @@
         const $ = id => document.getElementById(id);
         const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
         const store = {
-            get(key, fallback) { try { return Number(localStorage.getItem('engulfed.' + key)) || fallback; } catch { return fallback; } },
-            set(key, value) { try { localStorage.setItem('engulfed.' + key, value); } catch { /* private mode */ } }
+            get(key, fallback) { try { return Number(localStorage.getItem('engulfed.highfire.' + key)) || fallback; } catch { return fallback; } },
+            set(key, value) { try { localStorage.setItem('engulfed.highfire.' + key, value); } catch { /* private mode */ } }
         };
 
-        let board, scores, target, movesLeft;
+        let board, target, movesLeft;
         let level = store.get('level', 1);
-        let best = Math.max(level, store.get('best', 1));
+        let mode = Object.keys(MODES).find(m => MODES[m] === store.get('mode', 2)) || 'dies';
+        let spreadOn = store.get('spread', 1) === 1; // saved as 1 (on) or 2 (off)
+        // Biggest fire ever, kept separately for each set of rules
+        const bestKey = () => 'best.' + mode + (spreadOn ? '.spread' : '');
+        let best = store.get(bestKey(), 0);
         let selected = -1;
         let hinted = null;
+        let holding = -1; // fire being held, which spreads on release
         let busy = false;
         let run = 0; // changes on every new board, so late timers from an old one do nothing
         const tweens = [], sparks = [], floaters = [];
@@ -237,14 +267,6 @@
         /* ---------- Page elements ---------- */
         // One shape per color, so the game doesn't rely on color alone.
         const SHAPES = ['M6 0 12 11H0Z', 'M1 1H11V11H1Z', 'M6 0A6 6 0 1 1 6 12 6 6 0 1 1 6 0Z', 'M6 0 12 6 6 12 0 6Z'];
-        const goalEls = COLORS.map((name, i) => {
-            const el = document.createElement('div');
-            el.className = 'goal';
-            el.style.setProperty('--c', `var(--${name})`);
-            el.innerHTML = `<svg viewBox="0 0 12 12" role="img" aria-label="${name}"><path d="${SHAPES[i]}"/></svg><span></span><small></small><div class="bar"><i></i></div>`;
-            $('goals').append(el);
-            return el;
-        });
         const cellEls = Array.from({ length: SIZE * SIZE }, (_, i) => {
             const el = document.createElement('button');
             el.type = 'button';
@@ -258,12 +280,16 @@
             $('best').textContent = best;
             $('moves').textContent = movesLeft;
             $('moves-box').classList.toggle('low', movesLeft <= 3);
-            goalEls.forEach((el, i) => {
-                el.querySelector('span').textContent = scores[i];
-                el.querySelector('small').textContent = scores[i] >= target ? '' : '/' + target;
-                el.querySelector('i').style.transform = `scaleX(${Math.min(1, scores[i] / target)})`;
-                el.classList.toggle('done', scores[i] >= target);
-            });
+            const biggest = biggestFire(board);
+            $('goal').querySelector('span').textContent = biggest;
+            $('goal').querySelector('small').textContent = '/' + target;
+            $('goal').querySelector('i').style.transform = `scaleX(${Math.min(1, biggest / target)})`;
+            $('goal').classList.toggle('done', biggest >= target);
+            for (const m in MODES) $('mode-' + m).setAttribute('aria-pressed', m === mode);
+            $('spread-toggle').textContent = spreadOn ? 'Spread on' : 'Spread off';
+            $('spread-toggle').setAttribute('aria-pressed', spreadOn);
+            $('spread-btn').hidden = !spreadOn;
+            $('spread-btn').disabled = busy || selected < 0 || !spreadResult(board, selected);
             cellEls.forEach((el, i) => {
                 el.setAttribute('aria-label', `Row ${Math.floor(i / SIZE) + 1}, column ${i % SIZE + 1}: ${COLORS[board[i].color]} ${board[i].value}`);
                 el.setAttribute('aria-pressed', i === selected);
@@ -283,6 +309,7 @@
             onDialogClose = onClose || (() => {});
             $('dialog').returnValue = '';
             $('dialog').showModal();
+            $('dialog').scrollTop = 0; // focusing the button can scroll long text out of view
         }
         $('dialog').addEventListener('close', () => onDialogClose($('dialog').returnValue));
 
@@ -290,21 +317,34 @@
         function startLevel(n) {
             run++;
             level = n;
-            best = Math.max(best, level);
             store.set('level', level);
-            store.set('best', best);
             const config = levelConfig(level);
             target = config.target;
             movesLeft = config.moves;
-            scores = COLORS.map(() => 0);
             board = newBoard();
             selected = -1;
             hinted = null;
+            holding = -1;
             busy = false;
             tweens.length = sparks.length = floaters.length = 0;
             board.forEach((tile, i) => ignite(tile, i * 12));
-            say(`Bring every color to ${target}.`);
+            say(`Grow one fire to ${target}.`);
             updateUI();
+        }
+
+        function setRules(nextMode, nextSpread) {
+            if (nextMode === mode && nextSpread === spreadOn) return;
+            const change = () => {
+                mode = nextMode;
+                spreadOn = nextSpread;
+                store.set('mode', MODES[mode]);
+                store.set('spread', spreadOn ? 1 : 2);
+                best = store.get(bestKey(), 0);
+                startLevel(level);
+            };
+            if (movesLeft === levelConfig(level).moves) return change();
+            showDialog('Switch rule?', '<p>This level will start again with a new board.</p>',
+                [['cancel', 'Cancel'], ['switch', 'Switch']], choice => { if (choice === 'switch') change(); });
         }
 
         const moveBetween = (a, b) => findMoves(board).find(m => (m.a === a && m.b === b) || (m.a === b && m.b === a));
@@ -317,7 +357,9 @@
             selected = selected === i ? -1 : i;
             if (selected >= 0) {
                 const hasPartner = findMoves(board).some(m => m.a === i || m.b === i);
-                say(hasPartner ? 'Now tap a ringed fire.' : 'No partner two squares away. Try another fire.');
+                const canSpread = spreadOn && spreadResult(board, i);
+                say(hasPartner ? (canSpread ? 'Tap a ringed fire, or hold this one to spread it.' : 'Now tap a ringed fire.')
+                    : canSpread ? 'No partner two squares away. Hold this fire to spread it.' : 'No partner two squares away. Try another fire.');
             } else say('');
             updateUI();
         }
@@ -338,7 +380,7 @@
 
         function play(move) {
             const { a, mid, b } = move;
-            const result = engulfResult(board, move);
+            const result = engulfResult(board, move, mode);
             const [tileA, tileMid, tileB] = [board[a], board[mid], board[b]];
             const thisRun = run;
             busy = true;
@@ -361,12 +403,52 @@
                 ignite(board[b], 120);
                 tween(320, p => { merged.scale = 1 + Math.sin(p * Math.PI) * .28; });
                 burst(mid, result.color, result.bonus ? 34 : 18);
-                floaters.push({ i: mid, text: '+' + result.value, age: 0 });
+                floaters.push({ i: mid, text: result.lost ? '-' + result.lost : '=' + result.value, age: 0 });
                 buzz(result.bonus ? [20, 40, 30] : 18);
 
-                scores[result.color] += result.value;
+                recordBest();
                 const name = COLORS[result.color];
-                say(result.bonus ? `Flare-up! Three ${name} fires doubled to ${result.value}.` : `${name[0].toUpperCase() + name.slice(1)} grew to ${result.value}.`);
+                const grew = `${name[0].toUpperCase() + name.slice(1)} grew to ${result.value}.`;
+                say(result.bonus ? `Flare-up! Three ${name} fires doubled to ${result.value}.`
+                    : !result.lost ? grew
+                    : result.lost < tileMid.value ? `${grew} It kept ${tileMid.value - result.lost} of the ${COLORS[tileMid.color]} ${tileMid.value}.`
+                    : `${grew} The ${COLORS[tileMid.color]} ${tileMid.value} is gone.`);
+                busy = false;
+                finishMove(thisRun);
+                updateUI();
+            });
+            updateUI();
+        }
+
+        function recordBest() {
+            if (biggestFire(board) <= best) return;
+            best = biggestFire(board);
+            store.set(bestKey(), best);
+        }
+
+        function spread(i) {
+            const result = spreadOn && !busy && spreadResult(board, i);
+            if (!result) return;
+            const { to, share, keep } = result;
+            const tile = board[i], was = tile.value, thisRun = run;
+            busy = true;
+            selected = -1;
+            hinted = null;
+            movesLeft--;
+            buzz(8);
+            tween(200, p => { tile.scale = 1 + .25 * p; }, () => {
+                tile.value = keep;
+                tween(260, p => { tile.scale = 1.25 - .25 * p; });
+                burst(i, tile.color, 24);
+                for (const n of to) {
+                    const next = board[n];
+                    next.value += share;
+                    tween(320, p => { next.scale = 1 + Math.sin(p * Math.PI) * .2; });
+                    floaters.push({ i: n, text: '+' + share, age: 0 });
+                }
+                buzz(18);
+                recordBest();
+                say(`The ${COLORS[tile.color]} ${was} gave ${share} to each neighbor and kept ${keep}.`);
                 busy = false;
                 finishMove(thisRun);
                 updateUI();
@@ -375,7 +457,7 @@
         }
 
         function finishMove(thisRun) {
-            const won = scores.every(s => s >= target);
+            const won = biggestFire(board) >= target;
             if (won || movesLeft === 0) {
                 busy = true;
                 setTimeout(() => { if (run === thisRun) endLevel(won, thisRun); }, 700);
@@ -393,32 +475,55 @@
                 return;
             }
             if (won) {
-                showDialog(`Level ${level} complete`, `<p>Every color reached ${target} with ${movesLeft} ${movesLeft === 1 ? 'move' : 'moves'} to spare.</p>`,
+                showDialog(`Level ${level} complete`, `<p>Your fire reached ${biggestFire(board)} with ${movesLeft} ${movesLeft === 1 ? 'move' : 'moves'} to spare.</p>`,
                     [['next', 'Next level']], () => startLevel(level + 1));
             } else {
-                const missing = COLORS.map((c, i) => [c, target - scores[i]]).filter(([, n]) => n > 0).map(([c, n]) => `${c} needed ${n} more`);
-                showDialog('Burned out', `<p>Out of moves: ${missing.join(', ')}.</p>`, [['retry', 'Try again']], () => startLevel(level));
+                showDialog('Burned out', `<p>Out of moves. Your biggest fire was ${biggestFire(board)}, and you needed ${target}.</p>`,
+                    [['retry', 'Try again']], () => startLevel(level));
             }
         }
 
         function showHelp() {
             showDialog('How to play', `
                 <p>Find two fires of the same color with one square between them. Swipe one toward the other, or tap both.</p>
-                <p>They engulf the fire in the middle. It takes their color, and all three numbers add together. New fires ignite where the outer two were.</p>
-                <p><b>Flare-up:</b> if the middle is the same color too, the total doubles.</p>
-                <p>Each new number counts toward its color's goal. Fill all four goals before you run out of moves.</p>`,
+                <p>They engulf the fire in the middle and leave one bigger fire there. New fires ignite where the outer two were.</p>
+                <p><b>Flare-up:</b> if the middle is the same color too, all three numbers add together and double.</p>
+                <p><b>If the middle is another color,</b> the rule you pick decides. Middle adds: its number is added. Half survives: half is added, rounded down. Rival dies: its number is lost.</p>
+                <p><b>Spread:</b> when it's on, hold a fire over ${SPREAD_OVER} to split its number among the fires touching it. They keep their colors. Let go to spread, or slide away to cancel. You can also select the fire and press Spread. It costs a move.</p>
+                <p>Grow one fire to the target before you run out of moves.</p>`,
                 [['ok', 'Play']]);
         }
 
         /* ---------- Input ---------- */
-        let press = null, swiped = false;
+        const HOLD_MS = 450;
+        let press = null, swiped = false, holdTimer = 0, holdStart = null;
+        function beginHold() {
+            if (!press || busy || $('dialog').open) return;
+            holding = press.i;
+            holdStart = press;
+            press = null;
+            swiped = true; // ignore the click that follows the release
+            selected = -1;
+            hinted = null;
+            buzz(15);
+            say('Let go to spread, or slide away to cancel.');
+            updateUI();
+        }
+        function cancelHold() {
+            if (holding < 0) return;
+            holding = -1;
+            say('Spread canceled.');
+        }
         $('cells').addEventListener('pointerdown', e => {
             const el = e.target.closest('button');
             if (!el || !e.isPrimary) return;
             swiped = false;
             press = { i: +el.dataset.i, x: e.clientX, y: e.clientY };
+            clearTimeout(holdTimer);
+            if (e.button === 0 && spreadOn && !busy && spreadResult(board, press.i)) holdTimer = setTimeout(beginHold, HOLD_MS);
         });
         addEventListener('pointermove', e => {
+            if (holding >= 0 && e.isPrimary && Math.hypot(e.clientX - holdStart.x, e.clientY - holdStart.y) > cell * .6) cancelHold();
             if (!press || !e.isPrimary) return;
             const dx = e.clientX - press.x, dy = e.clientY - press.y;
             if (Math.max(Math.abs(dx), Math.abs(dy)) < cell * .35) return;
@@ -427,7 +532,17 @@
             swiped = true;
             if (Math.abs(dx) > Math.abs(dy)) swipe(i, Math.sign(dx), 0); else swipe(i, 0, Math.sign(dy));
         });
-        for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { press = null; });
+        for (const type of ['pointerup', 'pointercancel']) addEventListener(type, e => {
+            press = null;
+            clearTimeout(holdTimer);
+            if (holding < 0 || !e.isPrimary) return;
+            if (type === 'pointercancel') return cancelHold();
+            const i = holding;
+            holding = -1;
+            spread(i);
+        });
+        // A long press would otherwise open the browser's menu
+        $('cells').addEventListener('contextmenu', e => e.preventDefault());
         // Taps use click so keyboards and screen readers work too; a swipe's trailing click is ignored
         $('cells').addEventListener('click', e => {
             const el = e.target.closest('button');
@@ -451,6 +566,9 @@
                 [['first', 'Level 1'], ['cancel', 'Cancel'], ['level', 'This level']],
                 choice => { if (choice === 'first') startLevel(1); else if (choice === 'level') startLevel(level); });
         });
+        for (const m in MODES) $('mode-' + m).addEventListener('click', () => setRules(m, spreadOn));
+        $('spread-toggle').addEventListener('click', () => setRules(mode, !spreadOn));
+        $('spread-btn').addEventListener('click', () => { if (selected >= 0) spread(selected); });
         $('help-btn').addEventListener('click', showHelp);
 
         /* ---------- Fire rendering ---------- */
@@ -609,14 +727,25 @@
             });
 
             const pulse = reduceMotion.matches ? 1 : .65 + Math.sin(time * 6) * .35;
-            if (selected >= 0) {
+            const spreading = holding >= 0 && spreadResult(board, holding);
+            if (spreading) {
+                const tag = (i, text) => label(text, (i % SIZE + .7) * cell, (Math.floor(i / SIZE) + .2) * cell, cell * .24);
+                ring(holding, 1, 4);
+                tag(holding, '=' + spreading.keep);
+                for (const n of spreading.to) {
+                    ring(n, pulse, 3);
+                    tag(n, '+' + spreading.share);
+                }
+            } else if (selected >= 0) {
                 ring(selected, 1, 4);
                 for (const m of findMoves(board)) {
                     if (m.a !== selected && m.b !== selected) continue;
                     const other = m.a === selected ? m.b : m.a;
                     ring(other, pulse, 3);
                     // Preview what this match would make
-                    label('=' + engulfResult(board, m).value, (other % SIZE + .7) * cell, (Math.floor(other / SIZE) + .2) * cell, cell * .21);
+                    const { value, lost } = engulfResult(board, m, mode);
+                    label('=' + value, (other % SIZE + .7) * cell, (Math.floor(other / SIZE) + .2) * cell, cell * .21);
+                    if (lost) label('-' + lost, (m.mid % SIZE + .7) * cell, (Math.floor(m.mid / SIZE) + .2) * cell, cell * .21);
                 }
             } else if (hinted) {
                 ring(hinted.a, pulse, 4);
