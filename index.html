@@ -54,8 +54,8 @@
         .moves.low b { color: var(--red); }
 
         .goals { grid-area: goals; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-        .goals .btn { min-height: 44px; padding: 0 4px; font-size: 14px; color: var(--muted); }
-        .goals .btn[aria-pressed="true"] { color: var(--text); box-shadow: inset 0 0 0 2px #ff7a2e; }
+        .turns { background: var(--panel); border-radius: 10px; display: grid; place-content: center; text-align: center; font-size: 12px; color: var(--muted); }
+        .turns b { font-size: 17px; line-height: 1.1; color: var(--text); font-variant-numeric: tabular-nums; }
         .goal {
             --c: #ff7a2e;
             grid-column: span 2;
@@ -71,7 +71,6 @@
         .goal small { color: var(--muted); font-size: 12px; font-weight: 500; }
         .bar { height: 5px; margin-top: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
         .bar i { display: block; height: 100%; background: var(--c); transform-origin: left; transform: scaleX(0); transition: transform .35s; }
-        .goal.done { box-shadow: inset 0 0 0 2px var(--c); }
 
         .stage { grid-area: board; display: grid; place-items: center; min-width: 0; min-height: 0; }
         .board { position: relative; touch-action: none; }
@@ -99,7 +98,6 @@
         }
         .controls .btn { padding: 0 2px; font-size: 15px; }
         .btn:disabled { opacity: .4; cursor: default; }
-        .btn[hidden] { display: none; }
         .btn:active { background: var(--line); }
         .btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
         .btn.primary { background: #ff7a2e; color: #1d0b02; }
@@ -136,16 +134,13 @@
         <header class="top">
             <div>
                 <h1>Flare Up</h1>
-                <div class="sub">Level <span id="level">1</span>, best fire <span id="best">0</span></div>
+                <div class="sub">Best fire <span id="best">0</span></div>
             </div>
-            <div class="moves" id="moves-box"><b id="moves">0</b>moves left</div>
+            <div class="moves" id="matches-box"><b id="matches">0</b>matches open</div>
         </header>
         <div class="goals">
-            <button class="btn" id="mode-adds">Middle adds</button>
-            <button class="btn" id="mode-half">Half survives</button>
-            <button class="btn" id="mode-dies">Rival dies</button>
             <div class="goal" id="goal">Biggest fire <span></span> <small></small><div class="bar"><i></i></div></div>
-            <button class="btn" id="spread-toggle">Spread on</button>
+            <div class="turns">Moves<b id="turns">0</b></div>
         </div>
         <div class="stage" id="stage">
             <div class="board" id="board">
@@ -174,13 +169,12 @@
         /* ==== RULES (no DOM in this section) ==== */
         const SIZE = 5;
         const COLORS = ['red', 'green', 'blue', 'yellow'];
-        const SAME_COLOR_BONUS = 2;
 
-        // Difficulty lives here: the single fire to grow, and the moves allowed.
-        // Level 1 is 32 in 20 moves, level 2 is 64 in 30, level 3 is 128 in 40, and so on.
-        function levelConfig(level) {
-            return { target: 32 * 2 ** (level - 1), moves: 10 + level * 10 };
-        }
+        // Difficulty lives here. A run lasts until there is no match and no fire big enough to spread.
+        const START_MATCHES = 8;  // a new board has at least this many matches open
+        const SPREAD_COST = 10;   // size a fire needs for the first spread
+        const SPREAD_GROWTH = 2;  // how much that size multiplies after every spread
+        const FIRST_MILESTONE = 16;
 
         const newTile = () => ({ color: Math.floor(Math.random() * COLORS.length), value: 1 });
 
@@ -198,47 +192,41 @@
             return moves;
         }
 
-        // What happens to a middle of another color. The numbers are what gets saved.
-        const MODES = { adds: 1, dies: 2, half: 3 };
-
-        // `lost` is how much of a rival middle is destroyed: none (adds), half rounded up (half), or all (dies).
-        // A same-color middle always adds and doubles.
-        function engulfResult(board, { a, mid, b }, mode) {
+        // A rival middle is destroyed, and `lost` is its number. A same-color middle counts twice.
+        function engulfResult(board, { a, mid, b }) {
             const bonus = board[mid].color === board[a].color;
-            const lost = bonus || mode === 'adds' ? 0 : mode === 'half' ? Math.ceil(board[mid].value / 2) : board[mid].value;
-            const sum = board[a].value + board[mid].value + board[b].value - lost;
-            return { color: board[a].color, value: bonus ? sum * SAME_COLOR_BONUS : sum, bonus, lost };
+            const outer = board[a].value + board[b].value;
+            return { color: board[a].color, value: bonus ? outer + board[mid].value * 2 : outer, bonus, lost: bonus ? 0 : board[mid].value };
         }
 
-        // Spreading splits a fire's number evenly among the fires touching it (not diagonally).
-        // It keeps the leftovers, and always at least 1. Returns null if the fire is too small.
-        const SPREAD_OVER = 10;
-        function spreadResult(board, i) {
-            const value = board[i].value;
-            if (value <= SPREAD_OVER) return null;
+        // Spreading kills a fire and splits its number evenly among the fires touching it (not diagonally).
+        // Leftovers are lost. Returns null if the fire is too small.
+        const spreadCost = spreads => SPREAD_COST * SPREAD_GROWTH ** spreads;
+        function spreadResult(board, i, cost) {
+            if (board[i].value < cost) return null;
             const to = [];
             if (i >= SIZE) to.push(i - SIZE);
             if (i + SIZE < SIZE * SIZE) to.push(i + SIZE);
             if (i % SIZE > 0) to.push(i - 1);
             if (i % SIZE < SIZE - 1) to.push(i + 1);
-            const share = Math.floor((value - 1) / to.length);
-            return { to, share, keep: value - share * to.length };
+            return { to, share: Math.floor(board[i].value / to.length) };
         }
+        // The new fire that ignites where one spread. It is always a different color.
+        const switchedTile = color => ({ color: (color + 1 + Math.floor(Math.random() * (COLORS.length - 1))) % COLORS.length, value: 1 });
 
         const biggestFire = board => Math.max(...board.map(tile => tile.value));
 
-        function shuffleBoard(board) {
-            do {
-                for (let i = board.length - 1; i > 0; i--) {
-                    const j = Math.floor(Math.random() * (i + 1));
-                    [board[i], board[j]] = [board[j], board[i]];
-                }
-            } while (!findMoves(board).length);
+        const isOver = (board, cost) => !findMoves(board).length && biggestFire(board) < cost;
+
+        function nextMilestone(peak) {
+            let next = FIRST_MILESTONE;
+            while (next <= peak) next *= 2;
+            return next;
         }
 
         function newBoard() {
             let board;
-            do board = Array.from({ length: SIZE * SIZE }, newTile); while (!findMoves(board).length);
+            do board = Array.from({ length: SIZE * SIZE }, newTile); while (findMoves(board).length < START_MATCHES);
             return board;
         }
         /* ==== END RULES ==== */
@@ -247,16 +235,14 @@
         const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
         const store = {
             get(key, fallback) { try { return Number(localStorage.getItem('engulfed.highfire.' + key)) || fallback; } catch { return fallback; } },
+            getJSON(key) { try { return JSON.parse(localStorage.getItem('engulfed.highfire.' + key)); } catch { return null; } },
             set(key, value) { try { localStorage.setItem('engulfed.highfire.' + key, value); } catch { /* private mode */ } }
         };
 
-        let board, target, movesLeft;
-        let level = store.get('level', 1);
-        let mode = Object.keys(MODES).find(m => MODES[m] === store.get('mode', 2)) || 'dies';
-        let spreadOn = store.get('spread', 1) === 1; // saved as 1 (on) or 2 (off)
-        // Biggest fire ever, kept separately for each set of rules
-        const bestKey = () => 'best.' + mode + (spreadOn ? '.spread' : '');
-        let best = store.get(bestKey(), 0);
+        let board;
+        let peak, turns, spreads; // this run's biggest fire, moves made, and spreads used
+        let best = store.get('best.endless', 0), newBest = false;
+        const STUCK = 'No matches left! Hold a ringed fire to spread it and keep going.';
         let selected = -1;
         let hinted = null;
         let holding = -1; // fire being held, which spreads on release
@@ -275,21 +261,19 @@
             return el;
         });
 
+        const canSpread = i => spreadResult(board, i, spreadCost(spreads));
+
         function updateUI() {
-            $('level').textContent = level;
+            const matches = findMoves(board).length, next = nextMilestone(peak), cost = spreadCost(spreads);
             $('best').textContent = best;
-            $('moves').textContent = movesLeft;
-            $('moves-box').classList.toggle('low', movesLeft <= 3);
-            const biggest = biggestFire(board);
-            $('goal').querySelector('span').textContent = biggest;
-            $('goal').querySelector('small').textContent = '/' + target;
-            $('goal').querySelector('i').style.transform = `scaleX(${Math.min(1, biggest / target)})`;
-            $('goal').classList.toggle('done', biggest >= target);
-            for (const m in MODES) $('mode-' + m).setAttribute('aria-pressed', m === mode);
-            $('spread-toggle').textContent = spreadOn ? 'Spread on' : 'Spread off';
-            $('spread-toggle').setAttribute('aria-pressed', spreadOn);
-            $('spread-btn').hidden = !spreadOn;
-            $('spread-btn').disabled = busy || selected < 0 || !spreadResult(board, selected);
+            $('turns').textContent = turns;
+            $('matches').textContent = matches;
+            $('matches-box').classList.toggle('low', matches <= 3);
+            $('goal').querySelector('span').textContent = peak;
+            $('goal').querySelector('small').textContent = '/' + next;
+            $('goal').querySelector('i').style.transform = `scaleX(${peak / next})`;
+            $('spread-btn').textContent = `Spread ${cost}+`;
+            $('spread-btn').disabled = busy || selected < 0 || !canSpread(selected);
             cellEls.forEach((el, i) => {
                 el.setAttribute('aria-label', `Row ${Math.floor(i / SIZE) + 1}, column ${i % SIZE + 1}: ${COLORS[board[i].color]} ${board[i].value}`);
                 el.setAttribute('aria-pressed', i === selected);
@@ -314,37 +298,39 @@
         $('dialog').addEventListener('close', () => onDialogClose($('dialog').returnValue));
 
         /* ---------- Game flow ---------- */
-        function startLevel(n) {
+        // The run is saved after every move, so closing the page doesn't lose it.
+        function saveRun() {
+            const tiles = board.map(({ color, value }) => ({ color, value }));
+            store.set('run', JSON.stringify({ board: tiles, peak, turns, spreads, newBest }));
+        }
+
+        // The saved run, or null if there isn't a usable one.
+        function loadRun() {
+            const saved = store.getJSON('run');
+            const whole = (n, min) => Number.isInteger(n) && n >= min;
+            const ok = saved && Array.isArray(saved.board) && saved.board.length === SIZE * SIZE
+                && saved.board.every(tile => tile && whole(tile.color, 0) && tile.color < COLORS.length && whole(tile.value, 1))
+                && whole(saved.peak, 1) && whole(saved.turns, 0) && whole(saved.spreads, 0);
+            return ok ? saved : null;
+        }
+
+        function startRun(saved) {
             run++;
-            level = n;
-            store.set('level', level);
-            const config = levelConfig(level);
-            target = config.target;
-            movesLeft = config.moves;
-            board = newBoard();
+            board = saved ? saved.board : newBoard();
+            peak = saved ? saved.peak : 1;
+            turns = saved ? saved.turns : 0;
+            spreads = saved ? saved.spreads : 0;
+            newBest = saved ? saved.newBest === true : false;
             selected = -1;
             hinted = null;
             holding = -1;
             busy = false;
             tweens.length = sparks.length = floaters.length = 0;
             board.forEach((tile, i) => ignite(tile, i * 12));
-            say(`Grow one fire to ${target}.`);
+            say(turns ? 'Welcome back. Your run is right where you left it.' : 'Grow the biggest fire you can. Keep matches open.');
+            saveRun();
+            checkEnd(run);
             updateUI();
-        }
-
-        function setRules(nextMode, nextSpread) {
-            if (nextMode === mode && nextSpread === spreadOn) return;
-            const change = () => {
-                mode = nextMode;
-                spreadOn = nextSpread;
-                store.set('mode', MODES[mode]);
-                store.set('spread', spreadOn ? 1 : 2);
-                best = store.get(bestKey(), 0);
-                startLevel(level);
-            };
-            if (movesLeft === levelConfig(level).moves) return change();
-            showDialog('Switch rule?', '<p>This level will start again with a new board.</p>',
-                [['cancel', 'Cancel'], ['switch', 'Switch']], choice => { if (choice === 'switch') change(); });
         }
 
         const moveBetween = (a, b) => findMoves(board).find(m => (m.a === a && m.b === b) || (m.a === b && m.b === a));
@@ -357,9 +343,9 @@
             selected = selected === i ? -1 : i;
             if (selected >= 0) {
                 const hasPartner = findMoves(board).some(m => m.a === i || m.b === i);
-                const canSpread = spreadOn && spreadResult(board, i);
-                say(hasPartner ? (canSpread ? 'Tap a ringed fire, or hold this one to spread it.' : 'Now tap a ringed fire.')
-                    : canSpread ? 'No partner two squares away. Hold this fire to spread it.' : 'No partner two squares away. Try another fire.');
+                const spreadable = canSpread(i);
+                say(hasPartner ? (spreadable ? 'Tap a ringed fire, or hold this one to spread it.' : 'Now tap a ringed fire.')
+                    : spreadable ? 'No partner two squares away. Hold this fire to spread it.' : 'No partner two squares away. Try another fire.');
             } else say('');
             updateUI();
         }
@@ -380,12 +366,12 @@
 
         function play(move) {
             const { a, mid, b } = move;
-            const result = engulfResult(board, move, mode);
+            const result = engulfResult(board, move);
             const [tileA, tileMid, tileB] = [board[a], board[mid], board[b]];
             const thisRun = run;
             busy = true;
             selected = -1;
-            movesLeft--;
+            turns++;
             buzz(8);
 
             const stepX = mid - a === 1 ? 1 : 0, stepY = 1 - stepX;
@@ -406,39 +392,30 @@
                 floaters.push({ i: mid, text: result.lost ? '-' + result.lost : '=' + result.value, age: 0 });
                 buzz(result.bonus ? [20, 40, 30] : 18);
 
-                recordBest();
                 const name = COLORS[result.color];
-                const grew = `${name[0].toUpperCase() + name.slice(1)} grew to ${result.value}.`;
-                say(result.bonus ? `Flare-up! Three ${name} fires doubled to ${result.value}.`
-                    : !result.lost ? grew
-                    : result.lost < tileMid.value ? `${grew} It kept ${tileMid.value - result.lost} of the ${COLORS[tileMid.color]} ${tileMid.value}.`
-                    : `${grew} The ${COLORS[tileMid.color]} ${tileMid.value} is gone.`);
+                say(result.bonus ? `Flare-up! The middle ${tileMid.value} counted twice, making ${name} ${result.value}.`
+                    : `${name[0].toUpperCase() + name.slice(1)} grew to ${result.value}. The ${COLORS[tileMid.color]} ${tileMid.value} is gone.`);
                 busy = false;
-                finishMove(thisRun);
+                finishMove(thisRun, mid);
                 updateUI();
             });
             updateUI();
         }
 
-        function recordBest() {
-            if (biggestFire(board) <= best) return;
-            best = biggestFire(board);
-            store.set(bestKey(), best);
-        }
-
         function spread(i) {
-            const result = spreadOn && !busy && spreadResult(board, i);
+            const result = !busy && canSpread(i);
             if (!result) return;
-            const { to, share, keep } = result;
-            const tile = board[i], was = tile.value, thisRun = run;
+            const { to, share } = result;
+            const tile = board[i], thisRun = run;
             busy = true;
             selected = -1;
             hinted = null;
-            movesLeft--;
+            turns++;
+            spreads++;
             buzz(8);
             tween(200, p => { tile.scale = 1 + .25 * p; }, () => {
-                tile.value = keep;
-                tween(260, p => { tile.scale = 1.25 - .25 * p; });
+                board[i] = switchedTile(tile.color);
+                ignite(board[i], 120);
                 burst(i, tile.color, 24);
                 for (const n of to) {
                     const next = board[n];
@@ -447,50 +424,59 @@
                     floaters.push({ i: n, text: '+' + share, age: 0 });
                 }
                 buzz(18);
-                recordBest();
-                say(`The ${COLORS[tile.color]} ${was} gave ${share} to each neighbor and kept ${keep}.`);
+                say(`The ${COLORS[tile.color]} ${tile.value} died and gave ${share} to each neighbor. Next spread needs ${spreadCost(spreads)}.`);
                 busy = false;
-                finishMove(thisRun);
+                finishMove(thisRun, to.reduce((x, y) => board[y].value > board[x].value ? y : x));
                 updateUI();
             });
             updateUI();
         }
 
-        function finishMove(thisRun) {
-            const won = biggestFire(board) >= target;
-            if (won || movesLeft === 0) {
-                busy = true;
-                setTimeout(() => { if (run === thisRun) endLevel(won, thisRun); }, 700);
-            } else if (!findMoves(board).length) {
-                shuffleBoard(board);
-                board.forEach((tile, i) => ignite(tile, i * 12));
-                say('No matches left, so the fires were shuffled.');
+        // `grown` is the square whose fire grew most this move.
+        function finishMove(thisRun, grown) {
+            const milestone = nextMilestone(peak);
+            peak = Math.max(peak, biggestFire(board));
+            if (peak > best) {
+                best = peak;
+                newBest = true;
+                store.set('best.endless', best);
             }
+            if (peak >= milestone) {
+                say(`You reached ${nextMilestone(peak) / 2}! Next up: ${nextMilestone(peak)}.`);
+                burst(grown, board[grown].color, 60);
+                buzz([20, 40, 20, 40, 60]);
+            }
+            saveRun();
+            checkEnd(thisRun);
         }
 
-        function endLevel(won, thisRun) {
+        function checkEnd(thisRun) {
+            if (isOver(board, spreadCost(spreads))) {
+                busy = true;
+                say('No matches left.');
+                setTimeout(() => { if (run === thisRun) endRun(thisRun); }, 1200);
+            } else if (!findMoves(board).length) say(STUCK);
+        }
+
+        function endRun(thisRun) {
             // Help or Restart may be open. Let it finish closing before showing the result.
             if ($('dialog').open) {
-                $('dialog').addEventListener('close', () => { if (run === thisRun) endLevel(won, thisRun); }, { once: true });
+                $('dialog').addEventListener('close', () => { if (run === thisRun) endRun(thisRun); }, { once: true });
                 return;
             }
-            if (won) {
-                showDialog(`Level ${level} complete`, `<p>Your fire reached ${biggestFire(board)} with ${movesLeft} ${movesLeft === 1 ? 'move' : 'moves'} to spare.</p>`,
-                    [['next', 'Next level']], () => startLevel(level + 1));
-            } else {
-                showDialog('Burned out', `<p>Out of moves. Your biggest fire was ${biggestFire(board)}, and you needed ${target}.</p>`,
-                    [['retry', 'Try again']], () => startLevel(level));
-            }
+            showDialog('Burned out', `<p>No matches left. Your biggest fire was <b>${peak}</b>, and you lasted <b>${turns}</b> ${turns === 1 ? 'move' : 'moves'}.</p>
+                <p>${newBest ? 'That is a new best!' : `Your best fire is ${best}.`}</p>`,
+                [['again', 'Play again']], () => startRun());
         }
 
         function showHelp() {
             showDialog('How to play', `
                 <p>Find two fires of the same color with one square between them. Swipe one toward the other, or tap both.</p>
                 <p>They engulf the fire in the middle and leave one bigger fire there. New fires ignite where the outer two were.</p>
-                <p><b>Flare-up:</b> if the middle is the same color too, all three numbers add together and double.</p>
-                <p><b>If the middle is another color,</b> the rule you pick decides. Middle adds: its number is added. Half survives: half is added, rounded down. Rival dies: its number is lost.</p>
-                <p><b>Spread:</b> when it's on, hold a fire over ${SPREAD_OVER} to split its number among the fires touching it. They keep their colors. Let go to spread, or slide away to cancel. You can also select the fire and press Spread. It costs a move.</p>
-                <p>Grow one fire to the target before you run out of moves.</p>`,
+                <p><b>Flare-up:</b> if the middle is the same color too, all three numbers add together and the middle counts twice. Trap your biggest fire in the middle.</p>
+                <p><b>If the middle is another color,</b> it dies and its number is lost.</p>
+                <p><b>Spread:</b> hold a fire of ${SPREAD_COST} or more to kill it and split its number among the fires touching it. A different color ignites in its place, which can open new matches. Each spread doubles the size the next one needs. Let go to spread, or slide away to cancel.</p>
+                <p>Play as long as you can. The run ends when there are no matches left and no fire big enough to spread.</p>`,
                 [['ok', 'Play']]);
         }
 
@@ -520,7 +506,7 @@
             swiped = false;
             press = { i: +el.dataset.i, x: e.clientX, y: e.clientY };
             clearTimeout(holdTimer);
-            if (e.button === 0 && spreadOn && !busy && spreadResult(board, press.i)) holdTimer = setTimeout(beginHold, HOLD_MS);
+            if (e.button === 0 && !busy && canSpread(press.i)) holdTimer = setTimeout(beginHold, HOLD_MS);
         });
         addEventListener('pointermove', e => {
             if (holding >= 0 && e.isPrimary && Math.hypot(e.clientX - holdStart.x, e.clientY - holdStart.y) > cell * .6) cancelHold();
@@ -557,17 +543,15 @@
             if (busy) return;
             const moves = findMoves(board);
             selected = -1;
-            hinted = moves[Math.floor(Math.random() * moves.length)];
-            say('Match the two ringed fires.');
+            hinted = moves.length ? moves[Math.floor(Math.random() * moves.length)] : null;
+            say(hinted ? 'Match the two ringed fires.' : STUCK);
             updateUI();
         });
         $('restart-btn').addEventListener('click', () => {
-            showDialog('Restart?', '<p>Replay this level with a new board, or go back to level 1.</p>',
-                [['first', 'Level 1'], ['cancel', 'Cancel'], ['level', 'This level']],
-                choice => { if (choice === 'first') startLevel(1); else if (choice === 'level') startLevel(level); });
+            if (!turns) return startRun();
+            showDialog('Restart?', '<p>This run will end and a new board will start.</p>',
+                [['cancel', 'Cancel'], ['restart', 'Restart']], choice => { if (choice === 'restart') startRun(); });
         });
-        for (const m in MODES) $('mode-' + m).addEventListener('click', () => setRules(m, spreadOn));
-        $('spread-toggle').addEventListener('click', () => setRules(mode, !spreadOn));
         $('spread-btn').addEventListener('click', () => { if (selected >= 0) spread(selected); });
         $('help-btn').addEventListener('click', showHelp);
 
@@ -727,11 +711,11 @@
             });
 
             const pulse = reduceMotion.matches ? 1 : .65 + Math.sin(time * 6) * .35;
-            const spreading = holding >= 0 && spreadResult(board, holding);
+            const spreading = holding >= 0 && canSpread(holding);
             if (spreading) {
                 const tag = (i, text) => label(text, (i % SIZE + .7) * cell, (Math.floor(i / SIZE) + .2) * cell, cell * .24);
                 ring(holding, 1, 4);
-                tag(holding, '=' + spreading.keep);
+                tag(holding, '-' + board[holding].value);
                 for (const n of spreading.to) {
                     ring(n, pulse, 3);
                     tag(n, '+' + spreading.share);
@@ -743,13 +727,16 @@
                     const other = m.a === selected ? m.b : m.a;
                     ring(other, pulse, 3);
                     // Preview what this match would make
-                    const { value, lost } = engulfResult(board, m, mode);
+                    const { value, lost } = engulfResult(board, m);
                     label('=' + value, (other % SIZE + .7) * cell, (Math.floor(other / SIZE) + .2) * cell, cell * .21);
                     if (lost) label('-' + lost, (m.mid % SIZE + .7) * cell, (Math.floor(m.mid / SIZE) + .2) * cell, cell * .21);
                 }
             } else if (hinted) {
                 ring(hinted.a, pulse, 4);
                 ring(hinted.b, pulse, 4);
+            } else if (!busy && !findMoves(board).length) {
+                // Stuck: spreading one of these is the only way on
+                board.forEach((tile, i) => { if (canSpread(i)) ring(i, pulse, 4); });
             }
 
             for (const f of floaters) {
@@ -785,11 +772,11 @@
             draw(now / 1000);
         }
 
-        startLevel(level);
+        startRun(loadRun());
         resize();
         new ResizeObserver(() => { resize(); draw(last / 1000); }).observe($('stage'));
         requestAnimationFrame(frame);
-        if (!store.get('seen', 0)) { store.set('seen', 1); showHelp(); }
+        if (!store.get('seen.endless', 0)) { store.set('seen.endless', 1); showHelp(); }
     </script>
 </body>
 
