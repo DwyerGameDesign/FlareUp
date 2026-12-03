@@ -299,8 +299,8 @@
 
         // Difficulty lives here. A run lasts until there is no match and no fire big enough to spread.
         const START_MATCHES = 8;  // a new board has at least this many matches open
-        const SPREAD_COST = 10;   // size a fire needs for the first spread
-        const SPREAD_GROWTH = 2;  // how much that size multiplies after every spread
+        const SPREAD_COST = 8;    // size a fire needs for the first spread
+        const SPREAD_STEP = 8;    // how much that size goes up after every spread
         const FIRST_MILESTONE = 16;
         const HINT_MS = 6000;     // how long to wait without input before ringing a match
 
@@ -329,7 +329,7 @@
 
         // Spreading kills a fire and splits its number evenly among the fires touching it (not diagonally).
         // Leftovers are lost. Returns null if the fire is too small.
-        const spreadCost = spreads => SPREAD_COST * SPREAD_GROWTH ** spreads;
+        const spreadCost = spreads => SPREAD_COST + SPREAD_STEP * spreads;
         function spreadResult(board, i, cost) {
             if (board[i].value < cost) return null;
             const to = [];
@@ -520,7 +520,7 @@
                 press = null;
                 clearTimeout(holdTimer);
                 showDialog('New move: Spread', `<p>Your ${board[ready()].value} is big enough to spread. Hold it to split its number among the fires touching it.</p>
-                    <p>It dies, and a different color ignites there. Save it for when you are running out of matches: each spread doubles the size the next one needs.</p>`,
+                    <p>It dies, and a different color ignites there. Save it for when you are running out of matches: each spread raises the size the next one needs by ${SPREAD_STEP}.</p>`,
                     [['ok', 'Got it']], () => {
                         hinted = { a: ready(), b: ready() };
                         say(findMoves(board).length ? 'The ringed fire can spread. Hold it now, or keep growing it.' : STUCK);
@@ -726,7 +726,7 @@
                 <p>They close in on the fire in the middle and leave one bigger fire there. New fires ignite where the outer two were.</p>
                 <p><b>Flare-up:</b> if the middle is the same color too, it is engulfed. All three numbers add together and the middle counts twice, so trap your biggest fire there.</p>
                 <p><b>Snuffed out:</b> if the middle is another color, its number is lost. Watch out for big ones.</p>
-                <p><b>Spread:</b> hold a fire of ${SPREAD_COST} or more to kill it and split its number among the fires touching it. A different color ignites in its place, which can open new matches. Each spread doubles the size the next one needs. Let go to spread, or slide away to cancel.</p>
+                <p><b>Spread:</b> hold a fire of ${SPREAD_COST} or more to kill it and split its number among the fires touching it. A different color ignites in its place, which can open new matches. Each spread raises the size the next one needs by ${SPREAD_STEP}. Let go to spread, or slide away to cancel.</p>
                 <p>Play as long as you can. The run ends when there are no matches left and no fire big enough to spread.</p>
                 <p>Pause for a few seconds and two fires you can match will be ringed. You can turn hints off in the menu.</p>`,
                 [['lesson', 'Practice'], ['ok', 'Play']], choice => { if (choice === 'lesson') startLesson(); });
