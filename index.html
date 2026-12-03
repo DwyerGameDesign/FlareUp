@@ -8,7 +8,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <title>Flare Up</title>
+    <title>FlareUp</title>
     <style>
         :root {
             --bg: #120d0b;
@@ -135,7 +135,7 @@
     <main class="app">
         <header class="top">
             <div>
-                <h1>Flare Up</h1>
+                <h1>FlareUp</h1>
                 <div class="sub">Best fire <span id="best">0</span></div>
             </div>
             <div class="moves" id="matches-box"><b id="matches">0</b>matches open</div>
@@ -194,7 +194,7 @@
             return moves;
         }
 
-        // A rival middle is destroyed, and `lost` is its number. A same-color middle counts twice.
+        // A rival middle is snuffed out, and `lost` is its number. A same-color middle counts twice.
         function engulfResult(board, { a, mid, b }) {
             const bonus = board[mid].color === board[a].color;
             const outer = board[a].value + board[b].value;
@@ -252,7 +252,7 @@
         let lesson = -1; // step of the practice lesson, or -1 in a real run
         let paused = null; // the run to return to after the lesson
         let run = 0; // changes on every new board, so late timers from an old one do nothing
-        const tweens = [], sparks = [], floaters = [];
+        const tweens = [], sparks = [], smoke = [], floaters = [];
 
         /* ---------- Page elements ---------- */
         // One shape per color, so the game doesn't rely on color alone.
@@ -267,10 +267,11 @@
 
         // The lesson: three scripted moves on a fixed board. `spawn` is what ignites after each one.
         const LESSON_BOARD = [2, 1, 3, 2, 1, 3, 2, 0, 1, 3, 1, 0, 2, 0, 1, 2, 3, 0, 3, 2, 1, 2, 3, 1, 3];
+        const LESSON_RIVAL = { i: 12, value: 5 }; // the big fire snuffed out by the first move
         const LESSON = [
             { move: { a: 11, mid: 12, b: 13 }, spawn: [3, 1], text: 'Swipe one ringed red fire toward the other, or tap both.' },
-            { move: { a: 7, mid: 12, b: 17 }, spawn: [0, 0], text: 'Red grew to 2, and the blue was lost. Now match around your red 2.' },
-            { move: { a: 7, mid: 12, b: 17 }, spawn: [2, 3], text: 'Flare-up! A middle of the same color counts twice. Trap your 6 the same way.' }
+            { move: { a: 7, mid: 12, b: 17 }, spawn: [0, 0], text: 'Red grew to 2, but the blue 5 was snuffed out. Now match around your red 2.' },
+            { move: { a: 7, mid: 12, b: 17 }, spawn: [2, 3], text: 'Flare-up! An engulfed middle counts twice. Engulf your red 6 the same way.' }
         ];
         const openMoves = () => lesson >= 0 ? (LESSON[lesson] ? [LESSON[lesson].move] : []) : findMoves(board);
 
@@ -347,14 +348,14 @@
             hinted = null;
             holding = -1;
             busy = false;
-            tweens.length = sparks.length = floaters.length = 0;
+            tweens.length = sparks.length = smoke.length = floaters.length = 0;
             board.forEach((tile, i) => ignite(tile, i * 12));
         }
 
         function startLesson() {
             if (lesson < 0) paused = turns ? runState() : null;
             lesson = 0;
-            setBoard({ board: LESSON_BOARD.map(color => ({ color, value: 1 })), peak: 1, turns: 0, spreads: 0 });
+            setBoard({ board: LESSON_BOARD.map((color, i) => ({ color, value: i === LESSON_RIVAL.i ? LESSON_RIVAL.value : 1 })), peak: LESSON_RIVAL.value, turns: 0, spreads: 0 });
             say(LESSON[0].text);
             updateUI();
         }
@@ -365,7 +366,7 @@
         }
 
         function nextLessonStep(thisRun) {
-            peak = biggestFire(board);
+            peak = Math.max(peak, biggestFire(board));
             lesson++;
             if (LESSON[lesson]) return say(LESSON[lesson].text);
             busy = true;
@@ -453,12 +454,15 @@
                 ignite(board[b], 120);
                 tween(320, p => { merged.scale = 1 + Math.sin(p * Math.PI) * .28; });
                 burst(mid, result.color, (result.bonus ? 34 : 18) + stageOf(result.value) * 8);
-                floaters.push({ i: mid, text: result.lost ? '-' + result.lost : '=' + result.value, age: 0 });
-                buzz(result.bonus ? [20, 40, 30] : 18);
+                // Losing a 1 is routine. Anything bigger smokes and buzzes harder the more was lost.
+                const loss = Math.min(10, Math.log2(result.lost || 1));
+                if (loss) puff(mid, Math.round(4 + loss * 4));
+                floaters.push({ i: mid, text: loss ? '-' + result.lost : '=' + result.value, size: .34 + loss * .02, age: 0 });
+                buzz(result.bonus ? [20, 40, 30] : Math.round(18 + loss * 16));
 
                 const name = COLORS[result.color];
-                say(result.bonus ? `Flare-up! The middle ${tileMid.value} counted twice, making ${name} ${result.value}.`
-                    : `${name[0].toUpperCase() + name.slice(1)} grew to ${result.value}. The ${COLORS[tileMid.color]} ${tileMid.value} is gone.`);
+                say(result.bonus ? `Flare-up! The engulfed ${tileMid.value} counted twice, making ${name} ${result.value}.`
+                    : `${name[0].toUpperCase() + name.slice(1)} grew to ${result.value}. The ${COLORS[tileMid.color]} ${tileMid.value} was snuffed out.`);
                 busy = false;
                 finishMove(thisRun, mid);
                 updateUI();
@@ -538,9 +542,9 @@
         function showHelp() {
             showDialog('How to play', `
                 <p>Find two fires of the same color with one square between them. Swipe one toward the other, or tap both.</p>
-                <p>They engulf the fire in the middle and leave one bigger fire there. New fires ignite where the outer two were.</p>
-                <p><b>Flare-up:</b> if the middle is the same color too, all three numbers add together and the middle counts twice. Trap your biggest fire in the middle.</p>
-                <p><b>If the middle is another color,</b> it dies and its number is lost.</p>
+                <p>They close in on the fire in the middle and leave one bigger fire there. New fires ignite where the outer two were.</p>
+                <p><b>Flare-up:</b> if the middle is the same color too, it is engulfed. All three numbers add together and the middle counts twice, so trap your biggest fire there.</p>
+                <p><b>Snuffed out:</b> if the middle is another color, its number is lost. Watch out for big ones.</p>
                 <p><b>Spread:</b> hold a fire of ${SPREAD_COST} or more to kill it and split its number among the fires touching it. A different color ignites in its place, which can open new matches. Each spread doubles the size the next one needs. Let go to spread, or slide away to cancel.</p>
                 <p>Play as long as you can. The run ends when there are no matches left and no fire big enough to spread.</p>`,
                 [['lesson', 'Practice'], ['ok', 'Play']], choice => { if (choice === 'lesson') startLesson(); });
@@ -644,7 +648,7 @@
             x.fillRect(0, 0, 64, 64);
             return c;
         }
-        const outerSprites = RGB.map(sprite), hotSprites = HOT.map(sprite);
+        const outerSprites = RGB.map(sprite), hotSprites = HOT.map(sprite), smokeSprite = sprite([165, 158, 152]);
         const shapePaths = SHAPES.map(d => new Path2D(d));
 
         function tween(ms, update, done, delay = 0) { tweens.push({ ms, update, done, t: -delay }); }
@@ -657,6 +661,17 @@
             for (let n = 0; n < count; n++) {
                 const angle = Math.random() * Math.PI * 2, speed = 1 + Math.random() * 2.5;
                 sparks.push({ x: i % SIZE + .5, y: Math.floor(i / SIZE) + .5, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 1, age: 0, color });
+            }
+        }
+
+        // Smoke rising from a fire that was snuffed out
+        function puff(i, count) {
+            if (reduceMotion.matches) return;
+            for (let n = 0; n < count; n++) {
+                smoke.push({
+                    x: i % SIZE + .5 + (Math.random() - .5) * .6, y: Math.floor(i / SIZE) + .5 + (Math.random() - .5) * .3,
+                    vx: (Math.random() - .5) * .5, vy: -.5 - Math.random() * .9, age: -Math.random() * .25
+                });
             }
         }
 
@@ -797,6 +812,12 @@
                 ctx.drawImage(hotSprites[s.color], s.x * cell - size / 2, s.y * cell - size / 2, size, size);
             }
             ctx.globalCompositeOperation = 'source-over';
+            for (const s of smoke) {
+                if (s.age < 0) continue;
+                const size = cell * (.35 + s.age * .6);
+                ctx.globalAlpha = (1 - s.age) * .7;
+                ctx.drawImage(smokeSprite, s.x * cell - size / 2, s.y * cell - size / 2, size, size);
+            }
             ctx.globalAlpha = 1;
 
             board.forEach((tile, i) => {
@@ -834,7 +855,7 @@
                     // Preview what this match would make
                     const { value, lost } = engulfResult(board, m);
                     label('=' + value, (other % SIZE + .7) * cell, (Math.floor(other / SIZE) + .2) * cell, cell * .21);
-                    if (lost) label('-' + lost, (m.mid % SIZE + .7) * cell, (Math.floor(m.mid / SIZE) + .2) * cell, cell * .21);
+                    if (lost > 1) label('-' + lost, (m.mid % SIZE + .7) * cell, (Math.floor(m.mid / SIZE) + .2) * cell, cell * .21);
                 }
             } else if (lesson >= 0) {
                 if (!busy && LESSON[lesson]) {
@@ -859,7 +880,7 @@
 
             for (const f of floaters) {
                 ctx.globalAlpha = 1 - f.age ** 3;
-                label(f.text, (f.i % SIZE + .5) * cell, (Math.floor(f.i / SIZE) + .15 - f.age * .4) * cell, cell * .34);
+                label(f.text, (f.i % SIZE + .5) * cell, (Math.floor(f.i / SIZE) + .15 - f.age * .4) * cell, cell * (f.size || .34));
             }
             ctx.globalAlpha = 1;
         }
@@ -869,7 +890,7 @@
             requestAnimationFrame(frame);
             const elapsed = now - last;
             // Idle flames run at about 30fps to save battery; moves animate at full rate
-            if (elapsed < 30 && !tweens.length && !sparks.length && !floaters.length) return;
+            if (elapsed < 30 && !tweens.length && !sparks.length && !smoke.length && !floaters.length) return;
             last = now;
             const ms = Math.max(0, Math.min(elapsed, 100)), dt = ms / 1000;
             for (const t of [...tweens]) {
@@ -883,8 +904,9 @@
                 }
             }
             for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 2 * dt; s.age += dt * 1.6; }
+            for (const s of smoke) { s.x += s.vx * dt; s.y += s.vy * dt; s.age += dt * .9; }
             for (const f of floaters) f.age += dt * 1.1;
-            for (const list of [sparks, floaters]) {
+            for (const list of [sparks, smoke, floaters]) {
                 for (let i = list.length - 1; i >= 0; i--) if (list[i].age >= 1) list.splice(i, 1);
             }
             draw(now / 1000);
