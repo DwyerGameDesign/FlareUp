@@ -299,8 +299,8 @@
 
         // Difficulty lives here. A run lasts until there is no match and no fire big enough to spread.
         const START_MATCHES = 8;  // a new board has at least this many matches open
-        const SPREAD_COST = 8;    // size a fire needs for the first spread
-        const SPREAD_STEP = 8;    // how much that size goes up after every spread
+        const SPREAD_COST = 8;    // size a fire needs to spread to the 4 squares beside it
+        const WIDE_COST = 16;     // size a fire needs to spread to all 8 squares around it
         const FIRST_MILESTONE = 16;
         const HINT_MS = 6000;     // how long to wait without input before ringing a match
 
@@ -327,17 +327,18 @@
             return { color: board[a].color, value: bonus ? outer + board[mid].value * 2 : outer, bonus, lost: bonus ? 0 : board[mid].value };
         }
 
-        // Spreading kills a fire and splits its number evenly among the fires touching it (not diagonally).
-        // Leftovers are lost. Returns null if the fire is too small.
-        const spreadCost = spreads => SPREAD_COST + SPREAD_STEP * spreads;
+        // Spreading kills a fire and splits its number evenly among the fires beside it.
+        // A fire of WIDE_COST or more reaches the diagonals too. Leftovers are lost. Returns null if the fire is too small.
         function spreadResult(board, i, cost) {
             if (board[i].value < cost) return null;
-            const to = [];
-            if (i >= SIZE) to.push(i - SIZE);
-            if (i + SIZE < SIZE * SIZE) to.push(i + SIZE);
-            if (i % SIZE > 0) to.push(i - 1);
-            if (i % SIZE < SIZE - 1) to.push(i + 1);
-            return { to, share: Math.floor(board[i].value / to.length) };
+            const wide = board[i].value >= WIDE_COST, x = i % SIZE, y = Math.floor(i / SIZE), to = [];
+            for (let dy = -1; dy <= 1; dy++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                    if ((!dx && !dy) || (!wide && dx && dy)) continue;
+                    if (x + dx >= 0 && x + dx < SIZE && y + dy >= 0 && y + dy < SIZE) to.push(i + dy * SIZE + dx);
+                }
+            }
+            return { to, share: Math.floor(board[i].value / to.length), wide };
         }
         // The new fire that ignites where one spread. It is always a different color.
         const switchedTile = color => ({ color: (color + 1 + Math.floor(Math.random() * (COLORS.length - 1))) % COLORS.length, value: 1 });
@@ -406,10 +407,10 @@
         ];
         const openMoves = () => lesson >= 0 ? (LESSON[lesson] ? [LESSON[lesson].move] : []) : findMoves(board);
 
-        const canSpread = i => lesson >= 0 ? null : spreadResult(board, i, spreadCost(spreads));
+        const canSpread = i => lesson >= 0 ? null : spreadResult(board, i, SPREAD_COST);
 
         function updateUI() {
-            const matches = findMoves(board).length, next = nextMilestone(peak), cost = spreadCost(spreads);
+            const matches = findMoves(board).length, next = nextMilestone(peak);
             $('best').textContent = best;
             $('turns').textContent = turns;
             $('matches').textContent = matches;
@@ -417,7 +418,7 @@
             $('goal').querySelector('span').textContent = peak;
             $('goal').querySelector('small').textContent = '/' + next;
             $('goal').querySelector('i').style.transform = `scaleX(${peak / next})`;
-            $('spread-btn').textContent = `Spread ${cost}+`;
+            $('spread-btn').textContent = `Spread ${SPREAD_COST}+`;
             // Spread does nothing in the lesson, so Skip takes its place
             $('spread-btn').hidden = lesson >= 0;
             $('skip-btn').hidden = lesson < 0;
@@ -522,7 +523,7 @@
                 press = null;
                 clearTimeout(holdTimer);
                 showDialog('New move: Spread', `<p>Your ${board[ready()].value} is big enough to spread. Hold it to split its number among the fires touching it.</p>
-                    <p>It dies, and a different color ignites there. Save it for when you are running out of matches: each spread raises the size the next one needs by ${SPREAD_STEP}.</p>`,
+                    <p>It dies, and a different color ignites there, which can open new matches. Any fire of ${SPREAD_COST} or more spreads to the 4 squares beside it. A fire of ${WIDE_COST} or more reaches all 8 squares around it, corners too.</p>`,
                     [['ok', 'Got it']], () => {
                         hinted = { a: ready(), b: ready() };
                         say(findMoves(board).length ? 'The ringed fire can spread. Hold it now, or keep growing it.' : STUCK);
@@ -626,7 +627,7 @@
                     floaters.push({ i: n, text: '+' + share, age: 0 });
                 }
                 buzz(18);
-                say(`The ${COLORS[tile.color]} ${tile.value} died and gave ${share} to each neighbor. Next spread needs ${spreadCost(spreads)}.`);
+                say(`The ${COLORS[tile.color]} ${tile.value} died and gave ${share} to each neighbor.`);
                 busy = false;
                 finishMove(thisRun, to.reduce((x, y) => board[y].value > board[x].value ? y : x));
                 updateUI();
@@ -655,7 +656,7 @@
         }
 
         function checkEnd(thisRun) {
-            if (isOver(board, spreadCost(spreads))) {
+            if (isOver(board, SPREAD_COST)) {
                 busy = true;
                 say('No matches left.');
                 setTimeout(() => { if (run === thisRun) endRun(thisRun); }, 1200);
@@ -728,7 +729,7 @@
                 <p>They close in on the fire in the middle and leave one bigger fire there. New fires ignite where the outer two were.</p>
                 <p><b>Flare-up:</b> if the middle is the same color too, it is engulfed. All three numbers add together and the middle counts twice, so trap your biggest fire there.</p>
                 <p><b>Snuffed out:</b> if the middle is another color, its number is lost. Watch out for big ones.</p>
-                <p><b>Spread:</b> hold a fire of ${SPREAD_COST} or more to kill it and split its number among the fires touching it. A different color ignites in its place, which can open new matches. Each spread raises the size the next one needs by ${SPREAD_STEP}. Let go to spread, or slide away to cancel.</p>
+                <p><b>Spread:</b> hold a fire of ${SPREAD_COST} or more to kill it and split its number among the 4 fires beside it. A fire of ${WIDE_COST} or more spreads to all 8 around it, corners included. A different color ignites in its place, which can open new matches. Let go to spread, or slide away to cancel.</p>
                 <p>Play as long as you can. The run ends when there are no matches left and no fire big enough to spread.</p>
                 <p>Pause for a few seconds and two fires you can match will be ringed. You can turn hints off in the menu.</p>`,
                 [['lesson', 'Practice'], ['ok', 'Play']], choice => { if (choice === 'lesson') startLesson(); });
