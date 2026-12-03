@@ -14,7 +14,7 @@ FlareUp is a fire-matching puzzle game where you close in from both sides on wha
 - Play as long as you can and grow the biggest fire. The run ends when there are no matches left and no fire big enough to spread.
 - Pause for a few seconds and two fires you can match are ringed. Turn hints off in the menu if you'd rather find them yourself.
 - Fires change as they grow, with new looks at 4, 16, 64, 256 and 1024.
-- The first visit starts with a three-move lesson. Replay it any time from the menu: How to play, then Practice. Your run is kept.
+- The first visit starts with a four-move lesson. Replay it any time from the menu: How to play, then Practice. Your run is kept.
 - Your run is saved after every move, so you can close the page and pick it up later.
 
 ## Running it locally

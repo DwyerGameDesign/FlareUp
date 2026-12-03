@@ -394,13 +394,15 @@
             return el;
         });
 
-        // The lesson: three scripted moves on a fixed board. `spawn` is what ignites after each one.
-        const LESSON_BOARD = [2, 1, 3, 2, 1, 3, 2, 0, 1, 3, 1, 0, 2, 0, 1, 2, 3, 0, 3, 2, 1, 2, 3, 1, 3];
-        const LESSON_RIVAL = { i: 12, value: 5 }; // the big fire snuffed out by the first move
+        // The lesson: scripted moves on a fixed board. `spawn` is what ignites after each one.
+        // Two merges over other colors come before any flare-up, so it doesn't look like a match-3.
+        const LESSON_BOARD = [2, 1, 0, 2, 1, 3, 2, 2, 1, 3, 1, 0, 3, 0, 1, 2, 3, 1, 3, 2, 1, 2, 3, 1, 3];
+        const LESSON_RIVAL = { i: 7, value: 5 }; // the big fire snuffed out by the second move
         const LESSON = [
-            { move: { a: 11, mid: 12, b: 13 }, spawn: [3, 1], text: 'Swipe one ringed red fire toward the other, or tap both.' },
-            { move: { a: 7, mid: 12, b: 17 }, spawn: [0, 0], text: 'Red grew to 2, but the blue 5 was snuffed out. Now match around your red 2.' },
-            { move: { a: 7, mid: 12, b: 17 }, spawn: [2, 3], text: 'Flare-up! An engulfed middle counts twice. Engulf your red 6 the same way.' }
+            { move: { a: 11, mid: 12, b: 13 }, spawn: [3, 1], text: 'Match two fires over the one between them. Swipe one ringed red toward the other, or tap both.' },
+            { move: { a: 2, mid: 7, b: 12 }, spawn: [0, 0], text: 'Red grew to 2 and the yellow was snuffed out. The middle can be any color, so now match over the blue 5.' },
+            { move: { a: 2, mid: 7, b: 12 }, spawn: [0, 0], text: 'Red grew to 3, but the blue 5 was lost. Now see what happens when the middle is red too.' },
+            { move: { a: 2, mid: 7, b: 12 }, spawn: [2, 3], text: 'Flare-up! A middle of the same color counts twice. Engulf your red 8 the same way.' }
         ];
         const openMoves = () => lesson >= 0 ? (LESSON[lesson] ? [LESSON[lesson].move] : []) : findMoves(board);
 
