@@ -4,129 +4,244 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#120d0b">
+    <meta name="theme-color" content="#150d2b">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>FlareUp</title>
     <style>
         :root {
-            --bg: #120d0b;
-            --panel: #211916;
-            --line: #3a2d27;
-            --text: #f6ece4;
-            --muted: #b5a397;
-            --red: #ff4b3e;
-            --green: #35d46b;
-            --blue: #4a9bff;
-            --yellow: #ffc928;
+            --ink: #1a0f2e;
+            --panel: rgba(58, 38, 84, .72);
+            --edge: rgba(255, 214, 170, .16);
+            --copper: #8f5a3c;
+            --text: #fbefe2;
+            --muted: #cbb8cf;
+            --ember: #ff8a2b;
+            --red: #ff7a70;
         }
 
         * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
         html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
 
+        /* Night sky over dark hills, with a campfire's glow low down */
         body {
-            background: var(--bg);
+            background:
+                url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 260' preserveAspectRatio='none'%3E%3Cpath fill='%232c1738' d='M0 120Q130 20 290 110T560 90T800 100V260H0Z'/%3E%3Cpath fill='%23201030' d='M0 180Q180 80 380 165T800 140V260H0Z'/%3E%3Cpath fill='%23160b24' d='M0 220Q240 150 470 215T800 195V260H0Z'/%3E%3C/svg%3E") bottom / 100% 30% no-repeat,
+                radial-gradient(ellipse 90% 38% at 50% 78%, rgba(255, 126, 50, .42), transparent),
+                linear-gradient(#150d2b, #23133f 45%, #43203f 78%);
             color: var(--text);
-            font-family: ui-rounded, "SF Pro Rounded", system-ui, "Segoe UI", Roboto, sans-serif;
+            font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, "Segoe UI", Roboto, sans-serif;
+            font-weight: 700;
             user-select: none;
             -webkit-user-select: none;
         }
+        /* A few embers drifting up behind the board */
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0 0 -100%;
+            pointer-events: none;
+            background:
+                radial-gradient(circle, rgba(255, 160, 80, .55) 0 1.5px, transparent 3px) 40px 60px / 310px 400px,
+                radial-gradient(circle, rgba(255, 200, 130, .4) 0 1px, transparent 2px) 190px 250px / 230px 400px;
+            animation: drift 48s linear infinite;
+        }
+        @keyframes drift { to { transform: translateY(-400px); } }
 
         .app {
+            position: relative;
+            z-index: 1;
             height: 100vh;
             height: 100dvh;
             max-width: 560px;
             margin: 0 auto;
-            padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
-                     calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+            padding: calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right))
+                     calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
             display: grid;
-            gap: 10px;
+            gap: 12px;
             grid-template: "top" auto "goals" auto "board" minmax(0, 1fr) "msg" auto "controls" auto / minmax(0, 1fr);
         }
 
         .top { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-        h1 { font-size: 24px; font-weight: 800; margin: 0; }
-        .sub { color: var(--muted); font-size: 14px; }
-        .moves { text-align: right; font-size: 14px; color: var(--muted); }
-        .moves b { display: block; font-size: 34px; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
-        .moves.low b { color: var(--red); }
+        h1 {
+            margin: 0;
+            font-size: 38px;
+            line-height: 1.05;
+            font-weight: 900;
+            letter-spacing: -.5px;
+            color: #ffd83d;
+        }
+        h1 span:nth-child(2) { color: #ffc938; }
+        h1 span:nth-child(3) { color: #ffba34; }
+        h1 span:nth-child(4) { color: #ffab30; }
+        h1 span:nth-child(5) { color: #ff9b2d; }
+        h1 span:nth-child(6) { color: #ff8b2c; }
+        h1 span:nth-child(7) { color: #ff7a2e; }
 
-        .goals { grid-area: goals; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-        .turns { background: var(--panel); border-radius: 10px; display: grid; place-content: center; text-align: center; font-size: 12px; color: var(--muted); }
-        .turns b { font-size: 17px; line-height: 1.1; color: var(--text); font-variant-numeric: tabular-nums; }
-        .goal {
-            --c: #ff7a2e;
-            grid-column: span 2;
+        .sub { margin-top: 3px; color: var(--muted); font-size: 14px; }
+        .sub span { display: inline-block; color: var(--text); font-weight: 900; }
+
+        .moves, .turns, .goal {
             background: var(--panel);
-            border-radius: 10px;
-            padding: 8px 6px 7px;
+            color: var(--muted);
+            border: 1px solid var(--edge);
+            border-radius: 16px;
+        }
+        .moves { min-width: 104px; padding: 5px 10px 6px; text-align: center; font-size: 12px; }
+        .moves b { display: block; font-size: 36px; font-weight: 900; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
+        .moves.low { border-color: var(--red); animation: alarm 1s ease-in-out infinite; }
+        .moves.low b { color: var(--red); }
+        @keyframes alarm { 50% { transform: scale(1.05); } }
+
+        .goals { grid-area: goals; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+        .turns { display: grid; place-content: center; text-align: center; font-size: 12px; }
+        .turns b { color: var(--text); font-size: 22px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+        .goal {
+            grid-column: span 2;
+            padding: 5px 12px 9px;
             text-align: center;
             font-size: 15px;
-            font-weight: 700;
             font-variant-numeric: tabular-nums;
             white-space: nowrap;
         }
-        .goal small { color: var(--muted); font-size: 12px; font-weight: 500; }
-        .bar { height: 5px; margin-top: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
-        .bar i { display: block; height: 100%; background: var(--c); transform-origin: left; transform: scaleX(0); transition: transform .35s; }
+        .goal span { display: inline-block; font-size: 20px; font-weight: 900; color: #ffd83d; }
+        .goal small { font-size: 14px; }
+        .bar { height: 12px; margin-top: 4px; padding: 2px; border-radius: 8px; background: var(--ink); overflow: hidden; }
+        .bar i {
+            display: block;
+            height: 100%;
+            border-radius: 6px;
+            background: linear-gradient(90deg, #ff5a2b, #ff8a2b 50%, #ffd83d);
+            transform-origin: left;
+            transform: scaleX(0);
+            transition: transform .6s cubic-bezier(.3, 1.5, .5, 1);
+        }
 
         .stage { grid-area: board; display: grid; place-items: center; min-width: 0; min-height: 0; }
         .board { position: relative; touch-action: none; }
+        .board::before {
+            content: "";
+            position: absolute;
+            inset: -8px;
+            border: 2px solid var(--copper);
+            border-radius: 22px;
+            background: #1d1233;
+            box-shadow: 0 10px 30px rgba(8, 3, 20, .55);
+        }
         .board canvas { position: absolute; pointer-events: none; }
         .cells { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(5, 1fr); }
-        .cells button { all: unset; cursor: pointer; touch-action: none; -webkit-touch-callout: none; border-radius: 12px; }
+        .cells button { all: unset; cursor: pointer; touch-action: none; -webkit-touch-callout: none; border-radius: 16px; }
         .cells button:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
 
-        .msg { grid-area: msg; min-height: 40px; display: grid; place-items: center; text-align: center; font-size: 15px; line-height: 1.3; color: var(--muted); }
+        .msg {
+            grid-area: msg;
+            min-height: 52px;
+            display: grid;
+            place-items: center;
+            align-self: center;
+            padding: 6px 16px;
+            border-radius: 18px;
+            background: rgba(26, 15, 46, .78);
+            text-align: center;
+            font-size: 15px;
+            line-height: 1.3;
+        }
+        .msg:empty { visibility: hidden; }
+        .msg.lesson { min-height: 78px; font-size: 16px; }
 
-        .msg.lesson { min-height: 66px; font-size: 17px; font-weight: 600; color: var(--text); }
-
-        .controls { grid-area: controls; display: flex; gap: 8px; }
+        .controls { grid-area: controls; display: flex; gap: 10px; }
         .btn {
+            --c: #46305f;
+            --d: #2a1b3f;
             flex: 1;
-            min-height: 48px;
+            min-height: 50px;
             padding: 0 8px;
             border: 0;
-            border-radius: 12px;
-            background: var(--panel);
+            border-radius: 18px;
+            background: var(--c);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), 0 4px 0 var(--d);
             color: var(--text);
             font-family: inherit;
-            font-size: 16px;
-            font-weight: 600;
+            font-size: 18px;
+            font-weight: 800;
             cursor: pointer;
             touch-action: manipulation;
+            transition: transform .12s cubic-bezier(.3, 1.8, .5, 1), box-shadow .12s;
         }
-        .controls .btn { padding: 0 2px; font-size: 15px; }
-        .btn:disabled { opacity: .4; cursor: default; }
-        .btn:active { background: var(--line); }
+        .controls .btn { min-height: 62px; padding: 6px 2px; font-size: 14px; white-space: nowrap; }
+        #spread-btn { flex: 1.4; }
+        .controls .btn::before {
+            content: "";
+            display: block;
+            height: 22px;
+            margin-bottom: 3px;
+            background: var(--icon) center / contain no-repeat;
+        }
+        #spread-btn { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23fff'%3E%3Cpath d='M12 0l5 6H7zM12 24l5-6H7zM0 12l6-5v10zM24 12l-6-5v10z'/%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3C/svg%3E"); }
+        #hint-btn { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23fff'%3E%3Cpath d='M12 1a8 8 0 0 0-4 15v2h8v-2a8 8 0 0 0-4-15zM8 20h8v1a3 3 0 0 1-8 0z'/%3E%3C/svg%3E"); }
+        #restart-btn { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M18.500 7A8.500 8.500 0 1 0 20.500 14'/%3E%3Cpath fill='%23fff' stroke-width='2' stroke-linejoin='round' d='M21 2v8h-8z'/%3E%3C/svg%3E"); }
+        #help-btn { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M7 8a5 5 0 1 1 7.500 4.300Q12 13.500 12 16M12 21.500v.1'/%3E%3C/svg%3E"); }
+        #spread-btn:disabled { --c: #2c1e40; --d: #1f142f; color: #ab9ab5; cursor: default; }
+        .btn:disabled::before { opacity: .6; }
+        /* Orange means "this is the move": a fire ready to spread, or a pop-up's main button */
+        #spread-btn:enabled, .btn.primary { --c: var(--ember); --d: #a8480c; color: #2a1000; }
+        #spread-btn:enabled::before { filter: brightness(.12); }
+        #spread-btn:enabled { animation: alarm .9s ease-in-out infinite; }
+        .controls .btn:active:enabled, .btn:active:enabled { transform: translateY(4px) scale(.97); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), 0 1px 0 var(--d); }
         .btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-        .btn.primary { background: #ff7a2e; color: #1d0b02; }
 
         dialog {
-            width: min(360px, calc(100vw - 32px));
+            width: min(370px, calc(100vw - 32px));
             max-height: calc(100dvh - 32px);
             overflow: auto;
-            border: 1px solid var(--line);
-            border-radius: 18px;
-            padding: 22px;
-            background: var(--panel);
+            border: 2px solid var(--copper);
+            border-radius: 26px;
+            padding: 20px 20px 24px;
+            background: radial-gradient(circle at 50% 0, #56304f, #2a1a42 260px);
             color: var(--text);
+            text-align: center;
+            box-shadow: 0 20px 50px rgba(8, 3, 20, .7);
         }
-        dialog::backdrop { background: rgba(8, 4, 2, .75); }
-        dialog h2 { margin: 0 0 10px; font-size: 24px; }
-        dialog p { margin: 0 0 10px; line-height: 1.45; color: #dccdc2; }
-        dialog form { display: flex; gap: 8px; margin-top: 18px; }
-        dialog .btn:not(.primary) { background: var(--line); }
+        dialog[open] { animation: drop .5s cubic-bezier(.3, 1.5, .5, 1); }
+        @keyframes drop { from { transform: translateY(-50px) scale(.6); opacity: 0; } }
+        dialog::backdrop { background: rgba(12, 6, 24, .74); animation: fade .25s; }
+        @keyframes fade { from { opacity: 0; } }
+        dialog::before {
+            content: "";
+            display: block;
+            height: 92px;
+            margin-bottom: 4px;
+            background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 88 100'%3E%3Cpath d='M44 0C46 22 78 34 78 62 78 82 60 92 40 92S2 82 2 62C2 46 14 38 18 24 24 30 26 34 28 36 38 28 42 14 44 0Z' fill='%23ff6a2b' stroke='%237a1238' stroke-width='5' stroke-linejoin='round'/%3E%3Cpath d='M42 34C46 48 64 52 64 68 64 82 52 87 40 87S16 82 16 68C16 54 36 50 42 34Z' fill='%23ffd83d'/%3E%3Cg fill='%233b1764'%3E%3Cellipse cx='30' cy='62' rx='5' ry='7'/%3E%3Cellipse cx='50' cy='62' rx='5' ry='7'/%3E%3Cpath d='M32 73H48Q46 83 40 83T32 73Z'/%3E%3C/g%3E%3Cg fill='%23fff'%3E%3Ccircle cx='32' cy='59' r='2'/%3E%3Ccircle cx='52' cy='59' r='2'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat;
+            transform-origin: bottom;
+            animation: hop 1.1s ease-in-out infinite;
+        }
+        @keyframes hop { 0%, 100% { transform: scale(1.06, .94); } 50% { transform: translateY(-3px) scale(.96, 1.04); } }
+        dialog:has([value="lesson"]) { text-align: left; }
+        dialog:has([value="lesson"])::before { display: none; }
+        dialog h2 { margin: 0 0 10px; font-size: 30px; font-weight: 900; line-height: 1.1; text-align: center; color: #ffc938; }
+        dialog p { margin: 0 0 10px; line-height: 1.45; font-weight: 600; }
+        dialog p b { color: #ffb04a; font-weight: 900; }
+        dialog:has([value="again"]) p b { font-size: 24px; }
+        dialog form { display: flex; gap: 12px; margin-top: 18px; }
 
         /* Phone held sideways: board on the left, everything else on the right */
         @media (orientation: landscape) and (max-height: 560px) {
             .app {
                 max-width: 900px;
-                column-gap: 20px;
+                column-gap: 26px;
                 grid-template: "board top" auto "board goals" auto "board msg" 1fr "board controls" auto / minmax(0, 1fr) minmax(250px, 340px);
             }
+            dialog::before { height: 60px; }
+        }
+        @media (max-width: 359px) {
+            .controls { gap: 7px; }
+            .controls .btn { font-size: 12.5px; }
+            #spread-btn { flex: 1.6; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after, dialog::backdrop { animation: none !important; transition: none !important; }
         }
     </style>
 </head>
@@ -135,7 +250,7 @@
     <main class="app">
         <header class="top">
             <div>
-                <h1>FlareUp</h1>
+                <h1 aria-label="FlareUp"><span>F</span><span>l</span><span>a</span><span>r</span><span>e</span><span>U</span><span>p</span></h1>
                 <div class="sub">Best fire <span id="best">0</span></div>
             </div>
             <div class="moves" id="matches-box"><b id="matches">0</b>matches open</div>
@@ -628,10 +743,12 @@
 
         /* ---------- Fire rendering ---------- */
         const canvas = $('fire'), ctx = canvas.getContext('2d');
-        const RGB = [[255, 52, 36], [32, 205, 88], [44, 124, 255], [255, 188, 20]];
-        const HOT = [[255, 140, 96], [165, 255, 150], [130, 215, 255], [255, 240, 130]];
-        const GROUND = ['#4a130f', '#0d3b1d', '#10295c', '#4d3a08'];
-        // Sizes where a fire takes on a new look: side flames, white-hot core, wide blaze, halo, inferno
+        const RGB = [[255, 62, 62], [38, 200, 84], [40, 134, 255], [255, 176, 16]];
+        const HOT = [[255, 176, 120], [190, 255, 150], [150, 228, 255], [255, 240, 130]];
+        const DARK = ['#7a0f2e', '#0a5133', '#122c86', '#8a4300'];
+        const INK = '#2a0d4d', GAIN = '#ffe04a', LOSS = '#ff9aa8';
+        const CONFETTI = ['#ff4f7b', '#ffd83d', '#5fe08a', '#5cc4ff', '#c98bff', '#ff9330'];
+        // Sizes where a fire takes on a new look: side flames, white-hot core, crown, halo, inferno
         const STAGES = [4, 16, 64, 256, 1024];
         const stageOf = value => STAGES.filter(size => value >= size).length;
         let cell = 60, pad = 20;
@@ -648,19 +765,44 @@
             x.fillRect(0, 0, 64, 64);
             return c;
         }
-        const outerSprites = RGB.map(sprite), hotSprites = HOT.map(sprite), smokeSprite = sprite([165, 158, 152]);
+        const outerSprites = RGB.map(sprite), hotSprites = HOT.map(sprite), smokeSprite = sprite([205, 196, 220]);
         const shapePaths = SHAPES.map(d => new Path2D(d));
 
+        // Decoration only. The game never reads any of this.
+        const waves = [], confetti = [];
+        let banner = null, shake = 0, fxRun = 0;
+        let shown = []; // colors as last drawn, to tell what a burst is celebrating
+
+        const overshoot = p => 1 + 2.7 * (p - 1) ** 3 + 1.7 * (p - 1) ** 2;
         function tween(ms, update, done, delay = 0) { tweens.push({ ms, update, done, t: -delay }); }
         function ignite(tile, delay) {
             tile.scale = 0;
-            tween(280, p => { tile.scale = 1 - (1 - p) ** 3; }, null, delay);
+            tween(380, p => { tile.scale = reduceMotion.matches ? p : overshoot(p); }, null, delay);
         }
         function burst(i, color, count) {
             if (reduceMotion.matches) return;
+            const x = i % SIZE + .5, y = Math.floor(i / SIZE) + .5, stage = stageOf(board[i].value);
+            const milestone = count === 60; // only milestones burst with exactly 60
+            const flareUp = !milestone && board[i].color === color && shown[i] === color;
             for (let n = 0; n < count; n++) {
-                const angle = Math.random() * Math.PI * 2, speed = 1 + Math.random() * 2.5;
-                sparks.push({ x: i % SIZE + .5, y: Math.floor(i / SIZE) + .5, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 1, age: 0, color });
+                const angle = Math.random() * Math.PI * 2, speed = 1 + Math.random() * 2.8;
+                sparks.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 1, age: 0, color, star: n % 3 === 0, spin: Math.random() * 6 });
+            }
+            board[i].wobble = 1;
+            waves.push({ x, y, color, age: 0, size: flareUp || milestone ? 2.1 : 1.1 });
+            if (flareUp) {
+                waves.push({ x, y, color, age: -.2, size: 1.5 });
+                shake = Math.min(1, .45 + stage * .12);
+                banner = { text: ['Flare-up!', 'Hot hot hot!', 'Blazing!', 'Scorching!', 'Inferno!', 'Legendary!'][stage], age: 0, color, size: .72 };
+            }
+            if (milestone) {
+                banner = { text: nextMilestone(peak) / 2 + '!', age: 0, color: 3, size: 1.3 };
+                for (let n = 0; n < 90; n++) {
+                    confetti.push({
+                        x: Math.random() * SIZE, y: -.3 - Math.random() * 1.5, vx: (Math.random() - .5) * .8, vy: 1.8 + Math.random() * 2,
+                        spin: Math.random() * 6, age: 0, color: CONFETTI[n % CONFETTI.length]
+                    });
+                }
             }
         }
 
@@ -675,9 +817,22 @@
             }
         }
 
+        // Numbers and messages pop when they change
+        for (const el of [$('best'), $('turns'), $('matches'), $('goal').querySelector('span'), $('msg')]) {
+            let text = el.textContent;
+            new MutationObserver(() => {
+                if (el.textContent === text) return;
+                text = el.textContent;
+                if (reduceMotion.matches) return;
+                const from = el === $('msg') ? .93 : 1.45;
+                el.animate([{ transform: `scale(${from})` }, { transform: 'scale(1)' }], { duration: 380, easing: 'cubic-bezier(.3, 1.8, .5, 1)' });
+            }).observe(el, { childList: true });
+        }
+
         function resize() {
             const box = $('stage').getBoundingClientRect();
-            const size = Math.floor(Math.min(box.width, box.height, 540) / SIZE) * SIZE;
+            // Leave room above and below for the frame around the board
+            const size = Math.floor(Math.min(box.width, box.height - 16, 540) / SIZE) * SIZE;
             if (size <= 0) return;
             const dpr = Math.min(devicePixelRatio || 1, 2);
             cell = size / SIZE;
@@ -690,74 +845,148 @@
             ctx.translate(pad, pad);
         }
 
-        // One pointed tongue of flame, added to the current path. x, y is the middle of its base.
-        function tongue(x, y, w, height, sway) {
-            const tipX = x + sway, tipY = y - height;
+        // One plump tongue of flame, added to the current path. x, y is the middle of its base.
+        function tongue(x, y, w, h, sway) {
+            const tipX = x + sway, tipY = y - h;
             ctx.moveTo(tipX, tipY);
-            ctx.bezierCurveTo(tipX + w * .1, y - height * .65, x + w * .55, y - height * .5, x + w * .5, y - height * .2);
-            ctx.bezierCurveTo(x + w * .45, y + height * .05, x - w * .45, y + height * .05, x - w * .5, y - height * .2);
-            ctx.bezierCurveTo(x - w * .55, y - height * .5, tipX - w * .2, y - height * .6, tipX, tipY);
+            ctx.bezierCurveTo(tipX + w * .06, y - h * .74, x + w * .52, y - h * .64, x + w * .5, y - h * .3);
+            ctx.bezierCurveTo(x + w * .48, y - h * .07, x + w * .28, y, x, y);
+            ctx.bezierCurveTo(x - w * .28, y, x - w * .48, y - h * .07, x - w * .5, y - h * .3);
+            ctx.bezierCurveTo(x - w * .52, y - h * .58, tipX - w * .16, y - h * .66, tipX, tipY);
         }
 
+        const dot = (x, y, rx, ry) => { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); };
+        function arc(x, y, r, from, to) { ctx.beginPath(); ctx.arc(x, y, r, Math.PI * from, Math.PI * to); }
+
+        // Drawn around the point between the eyes; u is the fire's size
+        function face(u, mood, blink) {
+            ctx.strokeStyle = INK;
+            ctx.lineCap = 'round';
+            ctx.lineWidth = u * .032;
+            for (const side of [-1, 1]) {
+                const x = side * u * .135;
+                ctx.fillStyle = 'rgba(255,70,110,.45)';
+                dot(side * u * .2, u * .065, u * .035, u * .024);
+                if (blink) {
+                    arc(x, u * .01, u * .04, 1.1, 1.9);
+                    ctx.stroke();
+                    continue;
+                }
+                ctx.fillStyle = INK;
+                dot(x, 0, u * .058, u * (mood === 'worried' ? .08 : .074));
+                ctx.fillStyle = '#fff';
+                dot(x + u * .018, -u * .028, u * .023, u * .026);
+                if (mood === 'worried') {
+                    ctx.beginPath();
+                    ctx.moveTo(x + side * u * .045, -u * .09);
+                    ctx.lineTo(x - side * u * .04, -u * .125);
+                    ctx.stroke();
+                }
+            }
+            ctx.fillStyle = INK;
+            if (mood === 'excited') { arc(0, u * .03, u * .052, 0, 1); ctx.fill(); }
+            else if (mood === 'worried') { arc(0, u * .085, u * .035, 1.1, 1.9); ctx.stroke(); }
+            else { arc(0, u * .025, u * .04, .1, .9); ctx.stroke(); }
+        }
+
+        // Bigger numbers burn larger, levelling off at 1024 so they stay near their square
+        const flameSize = value => Math.min(1.08, .64 + Math.log2(value) * .044);
+
         // Called twice per fire: every glow goes down before any flame, so glows don't tint the neighbors.
-        function drawFlame(tile, i, time, glowOnly) {
+        function drawFlame(tile, i, time, glowOnly, mood) {
             if (tile.scale < .02) return;
             const x = (i % SIZE + .5 + (tile.ox || 0)) * cell;
-            const y = (Math.floor(i / SIZE) + .91 + (tile.oy || 0)) * cell;
-            // Bigger numbers burn larger, levelling off at 1024 so they stay near their square
+            const y = (Math.floor(i / SIZE) + .93 + (tile.oy || 0)) * cell;
             const stage = stageOf(tile.value);
-            const s = Math.min(1.2, .62 + Math.log2(tile.value) * .058) * tile.scale * cell;
+            const s = flameSize(tile.value) * tile.scale * cell;
             const t = time * 5 + i * 2.4;
             const flick = n => Math.sin(t * (1 + n * .23) + n * 2.1) * .6 + Math.sin(t * 1.9 + n * 4.3) * .4;
 
             if (glowOnly) {
-                const glow = 1.2 + stage * .1 + (stage >= 4 ? flick(9) * .06 : 0);
-                ctx.globalAlpha = .45 + stage * .07;
+                const glow = 1.25 + stage * .12 + (stage >= 4 ? flick(9) * .06 : 0);
+                ctx.globalAlpha = .4 + stage * .1;
                 ctx.drawImage(outerSprites[tile.color], x - s * glow / 2, y - s * (.42 + glow / 2), s * glow, s * glow);
                 ctx.globalAlpha = 1;
                 return;
             }
 
-            ctx.fillStyle = `rgb(${RGB[tile.color]})`;
+            // Squash and stretch: breathing, bouncing when excited, wobbling after a match, stretching while sliding
+            const still = reduceMotion.matches, wob = tile.wobble || 0;
+            let squash = still ? 0 : Math.sin(time * 2.6 + i * 1.7) * .022 + Math.sin((1 - wob) * 22) * wob * wob * .2;
+            let hop = 0, shiver = 0;
+            if (!still && mood === 'excited') {
+                hop = Math.abs(Math.sin(time * 5.5)) * .07 * cell;
+                squash += Math.cos(time * 11) * .05;
+            }
+            if (!still && mood === 'worried') shiver = Math.sin(time * 45) * cell * .012;
+            squash += Math.abs(tile.ox || 0) * .22 - Math.abs(tile.oy || 0) * .22;
+
+            ctx.fillStyle = 'rgba(16,4,44,.4)';
+            dot(x, y, s * .34, s * .06);
+            ctx.save();
+            ctx.translate(x + shiver, y - hop);
+            ctx.scale(1 + squash, 1 - squash);
+
+            const grad = ctx.createLinearGradient(0, -s, 0, 0);
+            grad.addColorStop(0, `rgb(${HOT[tile.color]})`);
+            grad.addColorStop(.35, `rgb(${RGB[tile.color]})`);
             ctx.beginPath();
             if (stage >= 3) {
-                tongue(x - s * .31, y, s * .34, s * (.5 + flick(10) * .08), s * (-.1 + flick(11) * .04));
-                tongue(x + s * .31, y, s * .34, s * (.54 + flick(12) * .08), s * (.1 + flick(13) * .04));
+                tongue(-s * .33, -s * .02, s * .34, s * (.62 + flick(10) * .06), s * (-.12 + flick(11) * .03));
+                tongue(s * .33, -s * .02, s * .34, s * (.66 + flick(12) * .06), s * (.12 + flick(13) * .03));
             }
             if (stage >= 1) {
-                tongue(x - s * .2, y, s * .42, s * (.6 + flick(1) * .07), s * (-.07 + flick(2) * .04));
-                tongue(x + s * .2, y, s * .42, s * (.66 + flick(3) * .07), s * (.07 + flick(4) * .04));
+                tongue(-s * .22, 0, s * .42, s * (.74 + flick(1) * .05), s * (-.12 + flick(2) * .03));
+                tongue(s * .22, 0, s * .42, s * (.8 + flick(3) * .05), s * (.11 + flick(4) * .03));
             }
-            tongue(x, y, s * .66, s * (.92 + flick(5) * .06), s * flick(6) * .07);
+            tongue(0, 0, s * .8, s * (.97 + flick(5) * .035), s * (.05 + flick(6) * .05));
+            ctx.lineWidth = cell * .075;
+            ctx.strokeStyle = stage >= 5 ? '#fff6c8' : DARK[tile.color];
+            ctx.stroke();
+            ctx.fillStyle = grad;
             ctx.fill();
 
             ctx.fillStyle = `rgb(${HOT[tile.color]})`;
             ctx.beginPath();
-            if (stage >= 3) {
-                tongue(x - s * .2, y - s * .02, s * .26, s * (.4 + flick(14) * .07), s * -.06);
-                tongue(x + s * .2, y - s * .02, s * .26, s * (.44 + flick(15) * .07), s * .06);
-            }
-            tongue(x, y - s * .02, s * .44, s * (.6 + flick(7) * .07), s * flick(8) * .05);
+            tongue(0, -s * .035, s * .62, s * (.7 + flick(7) * .04), s * flick(8) * .035);
             ctx.fill();
-
             if (stage >= 2) {
-                ctx.fillStyle = '#fffbe9';
+                ctx.fillStyle = 'rgba(255,253,235,.85)';
                 ctx.beginPath();
-                tongue(x, y - s * .04, s * (.2 + stage * .03), s * (.3 + stage * .05 + flick(16) * .05), s * flick(8) * .04);
+                tongue(0, -s * .05, s * .5, s * (.6 + flick(16) * .03), s * flick(8) * .03);
                 ctx.fill();
             }
 
-            for (let n = 0; n < 2 + stage * 2; n++) {
+            ctx.save();
+            ctx.translate(0, -s * .51);
+            face(s, mood, !still && (time * .31 + i * .37) % 1 < .035);
+            ctx.restore();
+
+            if (stage >= 3) {
+                const w = s * .14, h = s * .13;
+                ctx.translate(s * .05, -s * .8 + flick(5) * s * .015);
+                ctx.beginPath();
+                for (const [px, py] of [[-1, 0], [-1.1, -1], [-.5, -.5], [0, -1.25], [.5, -.5], [1.1, -1], [1, 0]]) ctx.lineTo(px * w, py * h);
+                ctx.closePath();
+                ctx.lineWidth = cell * .05;
+                ctx.strokeStyle = '#7a3600';
+                ctx.stroke();
+                ctx.fillStyle = '#ffd83d';
+                ctx.fill();
+            }
+            ctx.restore();
+
+            for (let n = 0; n < 1 + stage * 2; n++) {
                 const life = (time * (.5 + n * .13) + i * .37 + n * .41) % 1;
                 const size = s * (.15 + stage * .015) * (1 - life);
                 ctx.globalAlpha = 1 - life;
-                ctx.drawImage(hotSprites[tile.color], x + Math.sin(i * 5 + n * 2.6 + life * 3) * s * .32 - size / 2, y - s * (.45 + life * .6), size, size);
+                ctx.drawImage(hotSprites[tile.color], x + Math.sin(i * 5 + n * 2.6 + life * 3) * s * .38 - size / 2, y - s * (.5 + life * .6), size, size);
             }
             ctx.globalAlpha = 1;
         }
 
         function roundedRect(i, inset) {
-            const x = (i % SIZE) * cell + inset, y = Math.floor(i / SIZE) * cell + inset, s = cell - inset * 2, r = cell * .18;
+            const x = (i % SIZE) * cell + inset, y = Math.floor(i / SIZE) * cell + inset, s = cell - inset * 2, r = cell * .22;
             ctx.beginPath();
             ctx.moveTo(x + r, y);
             ctx.arcTo(x + s, y, x + s, y + s, r);
@@ -767,18 +996,50 @@
             ctx.closePath();
         }
         function ring(i, alpha, width) {
+            roundedRect(i, 3);
+            ctx.strokeStyle = `rgba(255,190,40,${alpha * .55})`;
+            ctx.lineWidth = width + 5;
+            ctx.stroke();
             ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
             ctx.lineWidth = width;
-            roundedRect(i, 4);
             ctx.stroke();
         }
-        function label(text, x, y, size) {
-            ctx.font = `800 ${size}px ui-rounded, "SF Pro Rounded", system-ui, "Segoe UI", Roboto, sans-serif`;
-            ctx.lineWidth = size * .24;
-            ctx.strokeStyle = 'rgba(18,8,4,.85)';
+        function label(text, x, y, size, fill = '#fff') {
+            ctx.font = `900 ${size}px ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, "Segoe UI", Roboto, sans-serif`;
+            ctx.lineWidth = size * .26;
+            ctx.strokeStyle = INK;
+            ctx.strokeText(text, x, y + size * .06);
             ctx.strokeText(text, x, y);
-            ctx.fillStyle = '#fff';
+            ctx.fillStyle = fill;
             ctx.fillText(text, x, y);
+        }
+        function star(x, y, r, spin) {
+            ctx.beginPath();
+            for (let n = 0; n < 10; n++) {
+                const a = spin + n * Math.PI / 5, d = n % 2 ? r * .45 : r;
+                ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+            }
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        // Fires in the next move are excited. One about to be snuffed out is worried.
+        function moods() {
+            const mood = Array(SIZE * SIZE).fill('happy');
+            if (holding >= 0) mood[holding] = 'excited';
+            else if (selected >= 0) {
+                mood[selected] = 'excited';
+                for (const m of openMoves()) {
+                    if (m.a !== selected && m.b !== selected) continue;
+                    mood[m.a] = mood[m.b] = 'excited';
+                    if (board[m.mid].color !== board[selected].color) mood[m.mid] = 'worried';
+                }
+            } else {
+                const next = hinted || (lesson >= 0 && !busy && LESSON[lesson] && LESSON[lesson].move);
+                if (next) mood[next.a] = mood[next.b] = 'excited';
+            }
+            board.forEach((tile, i) => { if (tile.ox > .1 || tile.ox < -.1 || tile.oy > .1 || tile.oy < -.1) mood[i] = 'excited'; });
+            return mood;
         }
 
         function draw(time) {
@@ -786,32 +1047,53 @@
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.lineJoin = 'round';
+            ctx.save();
+            if (shake > 0) ctx.translate(Math.sin(time * 70) * shake * shake * cell * .09, Math.cos(time * 83) * shake * shake * cell * .09);
 
             board.forEach((tile, i) => {
-                ctx.fillStyle = GROUND[tile.color];
-                roundedRect(i, 3);
-                ctx.fill();
-                // From 64 up, the square itself is lit and edged in the fire's color
+                // A sunken well, tinted with the fire's color
                 const stage = stageOf(tile.value);
-                if (stage < 3) return;
-                ctx.globalAlpha = .12 + stage * .06;
+                roundedRect(i, 2.5);
+                ctx.fillStyle = '#2a1a47';
+                ctx.fill();
+                ctx.globalAlpha = .2 + stage * .08;
                 ctx.fillStyle = `rgb(${RGB[tile.color]})`;
                 ctx.fill();
                 ctx.globalAlpha = 1;
+                ctx.strokeStyle = 'rgba(255,255,255,.07)';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+                // From 64 up, the square itself is edged in the fire's color
+                if (stage < 3) return;
                 ctx.strokeStyle = stage === 5 ? '#fffbe9' : `rgb(${HOT[tile.color]})`;
                 ctx.lineWidth = stage - 1;
                 ctx.stroke();
             });
 
-            const flameTime = reduceMotion.matches ? 3 : time;
-            for (const glowOnly of [true, false]) board.forEach((tile, i) => drawFlame(tile, i, flameTime, glowOnly));
-            ctx.globalCompositeOperation = 'lighter';
+            const flameTime = reduceMotion.matches ? 3 : time, mood = moods();
+            for (const glowOnly of [true, false]) board.forEach((tile, i) => drawFlame(tile, i, flameTime, glowOnly, mood[i]));
+
+            for (const w of waves) {
+                if (w.age < 0) continue;
+                ctx.globalAlpha = (1 - w.age) * .9;
+                ctx.strokeStyle = `rgb(${HOT[w.color]})`;
+                ctx.lineWidth = cell * .2 * (1 - w.age);
+                ctx.beginPath();
+                ctx.arc(w.x * cell, w.y * cell, cell * w.size * (1 - (1 - w.age) ** 3), 0, Math.PI * 2);
+                ctx.stroke();
+            }
             for (const s of sparks) {
                 const size = cell * .3 * (1 - s.age);
                 ctx.globalAlpha = 1 - s.age;
+                if (s.star) {
+                    ctx.fillStyle = `rgb(${HOT[s.color]})`;
+                    star(s.x * cell, s.y * cell, size * .55, s.spin + s.age * 5);
+                    continue;
+                }
+                ctx.globalCompositeOperation = 'lighter';
                 ctx.drawImage(hotSprites[s.color], s.x * cell - size / 2, s.y * cell - size / 2, size, size);
+                ctx.globalCompositeOperation = 'source-over';
             }
-            ctx.globalCompositeOperation = 'source-over';
             for (const s of smoke) {
                 if (s.age < 0) continue;
                 const size = cell * (.35 + s.age * .6);
@@ -822,15 +1104,15 @@
 
             board.forEach((tile, i) => {
                 if (tile.scale < .05) return;
-                const x = (i % SIZE + .5 + (tile.ox || 0)) * cell, y = (Math.floor(i / SIZE) + .6 + (tile.oy || 0)) * cell;
+                const x = (i % SIZE + .5 + (tile.ox || 0)) * cell, y = (Math.floor(i / SIZE) + .93 - flameSize(tile.value) * .155 + (tile.oy || 0)) * cell;
                 const digits = String(tile.value).length;
-                label(tile.value, x, y, cell * Math.min(.34 + stageOf(tile.value) * .05, 1.2 / digits) * tile.scale);
+                label(tile.value, x, y, cell * Math.min(.26 + stageOf(tile.value) * .045, 1.2 / digits) * tile.scale);
                 ctx.save();
-                ctx.translate(x - cell * .39, y + cell * .15);
+                ctx.translate(x - cell * .42, (Math.floor(i / SIZE) + .08 + (tile.oy || 0)) * cell);
                 ctx.scale(cell * .013, cell * .013);
                 ctx.fillStyle = `rgb(${HOT[tile.color]})`;
                 ctx.lineWidth = 4;
-                ctx.strokeStyle = 'rgba(18,8,4,.8)';
+                ctx.strokeStyle = INK;
                 ctx.stroke(shapePaths[tile.color]);
                 ctx.fill(shapePaths[tile.color]);
                 ctx.restore();
@@ -838,13 +1120,13 @@
 
             const pulse = reduceMotion.matches ? 1 : .65 + Math.sin(time * 6) * .35;
             const spreading = holding >= 0 && canSpread(holding);
+            const tag = (i, text, fill) => label(text, (i % SIZE + .7) * cell, (Math.floor(i / SIZE) + .2) * cell, cell * .25, fill);
             if (spreading) {
-                const tag = (i, text) => label(text, (i % SIZE + .7) * cell, (Math.floor(i / SIZE) + .2) * cell, cell * .24);
                 ring(holding, 1, 4);
-                tag(holding, '-' + board[holding].value);
+                tag(holding, '-' + board[holding].value, LOSS);
                 for (const n of spreading.to) {
                     ring(n, pulse, 3);
-                    tag(n, '+' + spreading.share);
+                    tag(n, '+' + spreading.share, GAIN);
                 }
             } else if (selected >= 0) {
                 ring(selected, 1, 4);
@@ -854,8 +1136,8 @@
                     ring(other, pulse, 3);
                     // Preview what this match would make
                     const { value, lost } = engulfResult(board, m);
-                    label('=' + value, (other % SIZE + .7) * cell, (Math.floor(other / SIZE) + .2) * cell, cell * .21);
-                    if (lost > 1) label('-' + lost, (m.mid % SIZE + .7) * cell, (Math.floor(m.mid / SIZE) + .2) * cell, cell * .21);
+                    tag(other, '=' + value, GAIN);
+                    if (lost > 1) tag(m.mid, '-' + lost, LOSS);
                 }
             } else if (lesson >= 0) {
                 if (!busy && LESSON[lesson]) {
@@ -866,9 +1148,14 @@
                     const p = reduceMotion.matches ? 0 : Math.min(1, (time * .7 % 1) * 1.4), e = p * p * (3 - 2 * p) * .65;
                     const at = (n, m) => (n + (m - n) * e + .5) * cell;
                     ctx.beginPath();
-                    ctx.arc(at(a % SIZE, b % SIZE), at(Math.floor(a / SIZE), Math.floor(b / SIZE)) + cell * .12, cell * .17, 0, Math.PI * 2);
-                    ctx.fillStyle = `rgba(255,255,255,${.6 * (1 - p ** 4)})`;
+                    ctx.arc(at(a % SIZE, b % SIZE), at(Math.floor(a / SIZE), Math.floor(b / SIZE)) + cell * .12, cell * .19, 0, Math.PI * 2);
+                    ctx.globalAlpha = 1 - p ** 4;
+                    ctx.fillStyle = 'rgba(255,255,255,.65)';
                     ctx.fill();
+                    ctx.strokeStyle = '#fff';
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+                    ctx.globalAlpha = 1;
                 }
             } else if (hinted) {
                 ring(hinted.a, pulse, 4);
@@ -878,21 +1165,55 @@
                 board.forEach((tile, i) => { if (canSpread(i)) ring(i, pulse, 4); });
             }
 
+            for (const c of confetti) {
+                ctx.save();
+                ctx.globalAlpha = Math.min(1, (1 - c.age) * 3);
+                ctx.translate(c.x * cell, c.y * cell);
+                ctx.rotate(c.spin + c.age * 8);
+                ctx.scale(1, Math.cos(c.spin + c.age * 16));
+                ctx.fillStyle = c.color;
+                ctx.fillRect(-cell * .07, -cell * .045, cell * .14, cell * .09);
+                ctx.restore();
+            }
             for (const f of floaters) {
+                const pop = reduceMotion.matches ? 1 : overshoot(Math.min(1, f.age * 4));
                 ctx.globalAlpha = 1 - f.age ** 3;
-                label(f.text, (f.i % SIZE + .5) * cell, (Math.floor(f.i / SIZE) + .15 - f.age * .4) * cell, cell * (f.size || .34));
+                label(f.text, (f.i % SIZE + .5) * cell, (Math.floor(f.i / SIZE) + .15 - f.age * .5) * cell, cell * (f.size || .34) * 1.2 * pop, f.text[0] === '-' ? LOSS : GAIN);
+            }
+            ctx.restore();
+
+            if (banner) {
+                const pop = overshoot(Math.min(1, banner.age * 4));
+                ctx.save();
+                ctx.globalAlpha = Math.min(1, (1 - banner.age) * 4);
+                ctx.translate(cell * SIZE / 2, cell * (.1 - Math.max(0, banner.age - .7)));
+                ctx.rotate(-.05);
+                ctx.scale(pop, pop);
+                const size = cell * banner.size, fill = ctx.createLinearGradient(0, -size * .4, 0, size * .35);
+                fill.addColorStop(.15, '#fffbe0');
+                fill.addColorStop(.55, '#ffd83d');
+                fill.addColorStop(1, `rgb(${RGB[banner.color]})`);
+                label(banner.text, 0, 0, size, fill);
+                ctx.restore();
             }
             ctx.globalAlpha = 1;
+            shown = board.map(tile => tile.color);
         }
 
         let last = performance.now();
         function frame(now) {
             requestAnimationFrame(frame);
             const elapsed = now - last;
+            const lively = [tweens, sparks, smoke, floaters, waves, confetti].some(list => list.length) || banner;
             // Idle flames run at about 30fps to save battery; moves animate at full rate
-            if (elapsed < 30 && !tweens.length && !sparks.length && !smoke.length && !floaters.length) return;
+            if (elapsed < 30 && !lively) return;
             last = now;
             const ms = Math.max(0, Math.min(elapsed, 100)), dt = ms / 1000;
+            if (fxRun !== run) {
+                fxRun = run;
+                waves.length = confetti.length = shake = 0;
+                banner = null;
+            }
             for (const t of [...tweens]) {
                 t.t += ms;
                 if (t.t < 0) continue;
@@ -903,10 +1224,21 @@
                     if (t.done) t.done();
                 }
             }
+            board.forEach((tile, i) => {
+                if (tile.wobble) tile.wobble = Math.max(0, tile.wobble - dt * 1.5);
+                // Sliding fires leave a trail
+                const ox = tile.ox || 0, oy = tile.oy || 0;
+                if (reduceMotion.matches || Math.abs(ox) + Math.abs(oy) < .1) return;
+                sparks.push({ x: i % SIZE + .5 + ox, y: Math.floor(i / SIZE) + .6 + oy + (Math.random() - .5) * .4, vx: 0, vy: -.4, age: .35, color: tile.color });
+            });
             for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 2 * dt; s.age += dt * 1.6; }
             for (const s of smoke) { s.x += s.vx * dt; s.y += s.vy * dt; s.age += dt * .9; }
+            for (const c of confetti) { c.x += c.vx * dt; c.y += c.vy * dt; c.age += dt * .45; }
+            for (const w of waves) w.age += dt * 2;
             for (const f of floaters) f.age += dt * 1.1;
-            for (const list of [sparks, smoke, floaters]) {
+            shake = Math.max(0, shake - dt * 2.2);
+            if (banner && (banner.age += dt * .8) >= 1) banner = null;
+            for (const list of [sparks, smoke, floaters, waves, confetti]) {
                 for (let i = list.length - 1; i >= 0; i--) if (list[i].age >= 1) list.splice(i, 1);
             }
             draw(now / 1000);
