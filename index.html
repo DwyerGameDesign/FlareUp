@@ -61,7 +61,7 @@
                      calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
             display: grid;
             gap: 12px;
-            grid-template: "top" auto "goals" auto "board" minmax(0, 1fr) "msg" auto "controls" auto / minmax(0, 1fr);
+            grid-template: "top" auto "stats" auto "board" minmax(0, 1fr) "msg" auto "controls" auto / minmax(0, 1fr);
         }
 
         .top { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -80,20 +80,6 @@
         h1 span:nth-child(6) { color: #ff8b2c; }
         h1 span:nth-child(7) { color: #ff7a2e; }
 
-        .sub { margin-top: 3px; color: var(--muted); font-size: 14px; }
-        .sub span { display: inline-block; color: var(--text); font-weight: 900; }
-
-        .moves, .turns, .goal {
-            background: var(--panel);
-            color: var(--muted);
-            border: 1px solid var(--edge);
-            border-radius: 16px;
-        }
-        .moves { min-width: 92px; margin-left: auto; padding: 5px 10px 6px; text-align: center; font-size: 12px; }
-        .moves b { display: block; font-size: 36px; font-weight: 900; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
-        .moves.low { border-color: var(--red); animation: alarm 1s ease-in-out infinite; }
-        .moves.low b { color: var(--red); }
-        @keyframes alarm { 50% { transform: scale(1.05); } }
 
         #menu-btn {
             flex: 0 0 50px;
@@ -101,29 +87,22 @@
             background: var(--c) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='%23fff' stroke-width='3.500' stroke-linecap='round'%3E%3Cpath d='M3 5h18M3 12h18M3 19h18'/%3E%3C/svg%3E") center / 24px no-repeat;
         }
 
-        .goals { grid-area: goals; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-        .turns { display: grid; place-content: center; text-align: center; font-size: 12px; }
-        .turns b { color: var(--text); font-size: 22px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
-        .goal {
-            grid-column: span 2;
-            padding: 5px 12px 9px;
+        /* One slim strip: this run's fire, the record, moves made */
+        .stats {
+            grid-area: stats;
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            padding: 4px 0;
+            background: var(--panel);
+            border: 1px solid var(--edge);
+            border-radius: 14px;
+            color: var(--muted);
+            font-size: 12px;
             text-align: center;
-            font-size: 15px;
-            font-variant-numeric: tabular-nums;
-            white-space: nowrap;
         }
-        .goal span { display: inline-block; font-size: 20px; font-weight: 900; color: #ffd83d; }
-        .goal small { font-size: 14px; }
-        .bar { height: 12px; margin-top: 4px; padding: 2px; border-radius: 8px; background: var(--ink); overflow: hidden; }
-        .bar i {
-            display: block;
-            height: 100%;
-            border-radius: 6px;
-            background: linear-gradient(90deg, #ff5a2b, #ff8a2b 50%, #ffd83d);
-            transform-origin: left;
-            transform: scaleX(0);
-            transition: transform .6s cubic-bezier(.3, 1.5, .5, 1);
-        }
+        .stats div + div { border-left: 1px solid var(--edge); }
+        .stats b { display: block; color: var(--text); font-size: 20px; font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; }
+        .stats #fire-now { color: #ffd83d; }
 
         .stage { grid-area: board; display: grid; place-items: center; min-width: 0; min-height: 0; }
         .board { position: relative; touch-action: none; }
@@ -234,7 +213,7 @@
             .app {
                 max-width: 900px;
                 column-gap: 26px;
-                grid-template: "board top" auto "board goals" auto "board msg" 1fr "board controls" auto / minmax(0, 1fr) minmax(250px, 340px);
+                grid-template: "board top" auto "board stats" auto "board msg" 1fr "board controls" auto / minmax(0, 1fr) minmax(250px, 340px);
             }
             dialog::before { height: 60px; }
             dialog:has([value="help"])::before { display: none; }
@@ -244,7 +223,6 @@
             .controls { gap: 7px; }
             .controls .btn { font-size: 12.5px; }
             h1 { font-size: 30px; }
-            .moves { min-width: 80px; }
         }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after, dialog::backdrop { animation: none !important; transition: none !important; }
@@ -255,16 +233,13 @@
 <body>
     <main class="app">
         <header class="top">
-            <div>
-                <h1 aria-label="FlareUp"><span>F</span><span>l</span><span>a</span><span>r</span><span>e</span><span>U</span><span>p</span></h1>
-                <div class="sub">Best fire <span id="best">0</span></div>
-            </div>
-            <div class="moves" id="matches-box"><b id="matches">0</b>matches open</div>
+            <h1 aria-label="FlareUp"><span>F</span><span>l</span><span>a</span><span>r</span><span>e</span><span>U</span><span>p</span></h1>
             <button class="btn" id="menu-btn" aria-label="Menu" aria-haspopup="dialog"></button>
         </header>
-        <div class="goals">
-            <div class="goal" id="goal">Biggest fire <span></span> <small></small><div class="bar"><i></i></div></div>
-            <div class="turns">Moves<b id="turns">0</b></div>
+        <div class="stats">
+            <div><b id="fire-now">0</b>Fire</div>
+            <div><b id="best">0</b>Best</div>
+            <div><b id="turns">0</b>Moves</div>
         </div>
         <div class="stage" id="stage">
             <div class="board" id="board">
@@ -459,14 +434,9 @@
         const QUAD_STUCK = 'No matches left, but you have a Quadfire! Tap the glowing square.';
 
         function updateUI() {
-            const matches = findMoves(board).length, next = nextMilestone(peak);
+            $('fire-now').textContent = peak;
             $('best').textContent = best;
             $('turns').textContent = turns;
-            $('matches').textContent = matches;
-            $('matches-box').classList.toggle('low', matches <= 3);
-            $('goal').querySelector('span').textContent = peak;
-            $('goal').querySelector('small').textContent = '/' + next;
-            $('goal').querySelector('i').style.transform = `scaleX(${peak / next})`;
             $('skip-btn').hidden = lesson < 0;
             $('msg').classList.toggle('lesson', lesson >= 0);
             cellEls.forEach((el, i) => {
@@ -987,7 +957,7 @@
         }
 
         // Numbers and messages pop when they change
-        for (const el of [$('best'), $('turns'), $('matches'), $('goal').querySelector('span'), $('msg')]) {
+        for (const el of [$('fire-now'), $('best'), $('turns'), $('msg')]) {
             let text = el.textContent;
             new MutationObserver(() => {
                 if (el.textContent === text) return;
