@@ -297,20 +297,19 @@
         const FIRST_WALL = 15;    // move when the first Firewall rises
         const WALL_EVERY = 15;    // moves between one Firewall ending and the next rising
         const WALL_MOVES = 8;     // moves you get to burn a Firewall down before it turns to stone
-        const WALL_MIN = 8;       // the smallest number a Firewall asks for (otherwise half your biggest fire)
         const FIRST_MILESTONE = 16;
         const HINT_MS = 6000;     // how long to wait without input before ringing a match
 
         const newTile = () => ({ color: Math.floor(Math.random() * COLORS.length), value: 1 });
 
-        // A square holds a fire, a Firewall ({ kind: 'wall', value, timer }) or stone ({ kind: 'stone' }).
+        // A square holds a fire, a Firewall ({ kind: 'wall', timer }) or stone ({ kind: 'stone' }).
         const isFire = tile => !tile.kind;
 
-        // Two fires of one color can close in on a fire, or on a Firewall if they add up to its number.
+        // Two fires of one color can close in on a fire or a Firewall, but never on stone.
         function canCross(board, a, mid, b) {
             const [A, M, B] = [board[a], board[mid], board[b]];
             if (!isFire(A) || !isFire(B) || A.color !== B.color) return false;
-            return isFire(M) || (M.kind === 'wall' && A.value + B.value >= M.value);
+            return M.kind !== 'stone';
         }
 
         // Every legal move as { a, mid, b } board indexes.
@@ -328,12 +327,12 @@
         }
 
         // A rival middle is snuffed out, and `lost` is its number. A same-color middle counts twice.
-        // A Firewall burns down and its number is added.
+        // A Firewall just burns down.
         function engulfResult(board, { a, mid, b }) {
             const wall = board[mid].kind === 'wall';
             const bonus = !wall && board[mid].color === board[a].color;
             const outer = board[a].value + board[b].value;
-            const value = wall ? outer + board[mid].value : bonus ? outer + board[mid].value * 2 : outer;
+            const value = bonus ? outer + board[mid].value * 2 : outer;
             return { color: board[a].color, value, bonus, wall, lost: bonus || wall ? 0 : board[mid].value };
         }
 
@@ -341,10 +340,12 @@
 
         // Squares a Firewall may rise on: a fire with fires on both sides in its row or column,
         // so the wall can always be burned. Corners never qualify. The smallest fires are chosen first.
-        function wallSpots(board) {
+        // `inside` keeps it off the outer ring, as for the first wall of a run.
+        function wallSpots(board, inside) {
             const spots = board.map((tile, i) => i).filter(i => {
                 if (!isFire(board[i])) return false;
                 const x = i % SIZE, y = Math.floor(i / SIZE);
+                if (inside && (x === 0 || y === 0 || x === SIZE - 1 || y === SIZE - 1)) return false;
                 const across = x > 0 && x < SIZE - 1 && isFire(board[i - 1]) && isFire(board[i + 1]);
                 const down = y > 0 && y < SIZE - 1 && isFire(board[i - SIZE]) && isFire(board[i + SIZE]);
                 return across || down;
@@ -352,7 +353,6 @@
             const low = Math.min(...spots.map(i => board[i].value));
             return spots.filter(i => board[i].value === low);
         }
-        const wallTarget = board => Math.max(WALL_MIN, Math.ceil(biggestFire(board) / 2));
 
         // Every 2x2 block of one color, as its four board indexes.
         function findQuads(board) {
@@ -393,6 +393,7 @@
         let board;
         let peak, turns; // this run's biggest fire and moves made
         let nextWall; // the move on or after which the next Firewall rises
+        let wallsRisen; // how many Firewalls this run has had
         let best = store.get('best.endless', 0), newBest = false;
         const GAME_URL = 'https://dwyergamedesign.github.io/FlareUp/';
         let selected = -1;
@@ -448,7 +449,7 @@
             cellEls.forEach((el, i) => {
                 const tile = board[i];
                 el.setAttribute('aria-label', `Row ${Math.floor(i / SIZE) + 1}, column ${i % SIZE + 1}: ` + (tile.kind === 'stone' ? 'stone'
-                    : tile.kind === 'wall' ? `firewall needing ${tile.value}, ${tile.timer} moves left` : `${COLORS[tile.color]} ${tile.value}`));
+                    : tile.kind === 'wall' ? `firewall, ${tile.timer} moves left` : `${COLORS[tile.color]} ${tile.value}`));
                 el.setAttribute('aria-pressed', i === selected);
             });
         }
@@ -473,14 +474,14 @@
 
         /* ---------- Game flow ---------- */
         // The run is saved after every move, so closing the page doesn't lose it.
-        const runState = () => ({ board: board.map(({ kind, color, value, timer }) => ({ kind, color, value, timer })), peak, turns, nextWall, newBest });
+        const runState = () => ({ board: board.map(({ kind, color, value, timer }) => ({ kind, color, value, timer })), peak, turns, nextWall, wallsRisen, newBest });
         const saveRun = () => store.set('run', JSON.stringify(runState()));
 
         // The saved run, or null if there isn't a usable one.
         function loadRun() {
             const saved = store.getJSON('run');
             const whole = (n, min) => Number.isInteger(n) && n >= min;
-            const okTile = tile => tile && (tile.kind === 'stone' || (tile.kind === 'wall' && whole(tile.value, 1) && whole(tile.timer, 1))
+            const okTile = tile => tile && (tile.kind === 'stone' || (tile.kind === 'wall' && whole(tile.timer, 1))
                 || (tile.kind === undefined && whole(tile.color, 0) && tile.color < COLORS.length && whole(tile.value, 1)));
             const ok = saved && Array.isArray(saved.board) && saved.board.length === SIZE * SIZE
                 && saved.board.every(okTile) && whole(saved.peak, 1) && whole(saved.turns, 0);
@@ -506,6 +507,9 @@
             peak = saved ? saved.peak : 1;
             turns = saved ? saved.turns : 0;
             nextWall = saved && saved.nextWall >= 0 ? saved.nextWall : FIRST_WALL;
+            // Runs saved before this was counted have had a wall if one is up or one turned to stone
+            wallsRisen = saved && Number.isInteger(saved.wallsRisen) ? saved.wallsRisen
+                : saved && saved.board.some(tile => tile.kind) ? 1 : 0;
             newBest = saved ? saved.newBest === true : false;
             selected = -1;
             hinted = null;
@@ -562,12 +566,12 @@
                 if (run !== thisRun || busy || $('dialog').open || !wall || store.get('seen.wall', 0)) return;
                 store.set('seen.wall', 1);
                 press = null;
-                showDialog('Watch out: Firewall', `<p>A firewall rose. Match two fires of any color over it that add up to <b>${wall.value}</b> or more to burn it down. Its number is added to your new fire.</p>
+                showDialog('Watch out: Firewall', `<p>A firewall rose. Match any two fires over it to burn it down. You have <b>${wall.timer}</b> moves.</p>
                     <p>Its countdown drops with every move. If it reaches 0, the wall turns to stone and that square is gone for good.</p>`,
                     [['ok', 'Got it']], () => say(wallNote(wall)));
             }, 800);
         }
-        const wallNote = wall => `This firewall needs two matching fires adding up to ${wall.value} on both sides. ${wall.timer} ${wall.timer === 1 ? 'move' : 'moves'} left.`;
+        const wallNote = wall => `Match two fires over this firewall to burn it down. ${wall.timer} ${wall.timer === 1 ? 'move' : 'moves'} left.`;
 
         // After each move: Firewalls count down, one at 0 turns to stone, and a new one rises when it is due.
         // Returns news for the message line, or ''.
@@ -583,14 +587,17 @@
                 news = 'The firewall turned to stone. That square is gone for good.';
             });
             if (turns < nextWall || board.some(tile => tile.kind === 'wall')) return news;
-            const spots = wallSpots(board);
+            // The first wall of a run rises inside the outer ring
+            const inner = wallsRisen ? [] : wallSpots(board, true);
+            const spots = inner.length ? inner : wallSpots(board);
             if (!spots.length) return news;
             const i = spots[Math.floor(Math.random() * spots.length)];
-            const wall = { kind: 'wall', value: wallTarget(board), timer: WALL_MOVES };
+            const wall = { kind: 'wall', value: 0, timer: WALL_MOVES };
+            wallsRisen++;
             board[i] = wall;
             ignite(wall, 150);
             buzz([30, 30, 30]);
-            return `A firewall rose! Match two fires adding up to ${wall.value} over it within ${WALL_MOVES} moves.`;
+            return `A firewall rose! Match two fires over it within ${WALL_MOVES} moves.`;
         }
 
         const moveBetween = (a, b) => openMoves().find(m => (m.a === a && m.b === b) || (m.a === b && m.b === a));
@@ -673,7 +680,7 @@
                 buzz(result.bonus || result.wall ? [20, 40, 30] : Math.round(18 + loss * 16));
 
                 const name = COLORS[result.color];
-                say(result.wall ? `Firewall down! Its ${tileMid.value} joined your fire, making ${name} ${result.value}.`
+                say(result.wall ? `Firewall down! ${name[0].toUpperCase() + name.slice(1)} burned through it and grew to ${result.value}.`
                     : result.bonus ? `Flare-up! The engulfed ${tileMid.value} counted twice, making ${name} ${result.value}.`
                     : `${name[0].toUpperCase() + name.slice(1)} grew to ${result.value}. The ${COLORS[tileMid.color]} ${tileMid.value} was snuffed out.`);
                 busy = false;
@@ -819,7 +826,7 @@
                 <p><b>Flare-up:</b> if the middle is the same color too, it is engulfed. All three numbers add together and the middle counts twice, so trap your biggest fire there.</p>
                 <p><b>Snuffed out:</b> if the middle is another color, its number is lost. Watch out for big ones.</p>
                 <p><b>Quadfire:</b> four fires of one color in a square glow. Tap any of them and all four burn together there. Their numbers add up and the total doubles.</p>
-                <p><b>Firewall:</b> every so often a wall rises, showing a number and a countdown. Match two fires of any color over it that add up to its number to burn it down, and its number joins your fire. If the countdown runs out, it turns to stone and that square is gone for good.</p>
+                <p><b>Firewall:</b> every so often a wall rises with a countdown. Match any two fires over it to burn it down. If the countdown runs out, it turns to stone and that square is gone for good.</p>
                 <p>Play as long as you can. The run ends when there are no matches and no Quadfires.</p>
                 <p>Pause for a few seconds and two fires you can match will be ringed. You can turn hints off in the menu.</p>`,
                 [['lesson', 'Practice'], ['ok', 'Play']], choice => { if (choice === 'lesson') startLesson(); });
@@ -1286,14 +1293,16 @@
                 const x = (i % SIZE + .5 + (tile.ox || 0)) * cell, y = (Math.floor(i / SIZE) + .93 - flameSize(tile.value) * .155 + (tile.oy || 0)) * cell;
                 const digits = String(tile.value).length;
                 if (wall) {
-                    // The number it needs in the middle, and the moves left in a pill below
-                    const cy = (Math.floor(i / SIZE) + .5) * cell, px = (i % SIZE + .5) * cell, py = (Math.floor(i / SIZE) + .82) * cell;
-                    label(tile.value, px, cy, cell * Math.min(.36, 1.1 / digits) * tile.scale);
+                    // The moves left, in a badge in the middle that turns red near the end
+                    const px = (i % SIZE + .5) * cell, py = (Math.floor(i / SIZE) + .5) * cell, r = cell * .22 * tile.scale;
                     ctx.beginPath();
-                    ctx.roundRect(px - cell * .2, py - cell * .1, cell * .4, cell * .2, cell * .1);
+                    ctx.arc(px, py, r, 0, Math.PI * 2);
                     ctx.fillStyle = tile.timer <= 3 ? '#ff3e5e' : INK;
                     ctx.fill();
-                    label(tile.timer, px, py, cell * .17 * tile.scale);
+                    ctx.strokeStyle = '#ffd9b0';
+                    ctx.lineWidth = cell * .03;
+                    ctx.stroke();
+                    label(tile.timer, px, py, cell * .3 * tile.scale);
                     return;
                 }
                 label(tile.value, x, y, cell * Math.min(.26 + stageOf(tile.value) * .045, 1.2 / digits) * tile.scale);
