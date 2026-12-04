@@ -289,7 +289,7 @@
 
         /* ==== RULES (no DOM in this section) ==== */
         const SIZE = 5;
-        const COLORS = ['red', 'green', 'blue', 'yellow'];
+        const COLORS = ['red', 'green', 'blue', 'yellow', 'purple']; // the last joins at FIFTH_COLOR
 
         // Difficulty lives here. A run lasts until there is no match and no Quadfire.
         const START_MATCHES = 8;  // a new board has at least this many matches open
@@ -299,8 +299,11 @@
         const WALL_MOVES = 8;     // moves you get to burn a Firewall down before it turns to stone
         const FIRST_MILESTONE = 16;
         const HINT_MS = 6000;     // how long to wait without input before ringing a match
+        const FIFTH_COLOR = 25;   // move from which new fires can be the fifth color, so matches get scarcer
 
-        const newTile = () => ({ color: Math.floor(Math.random() * COLORS.length), value: 1 });
+        // How many colors new fires are drawn from after `turns` moves
+        const colorsAt = turns => turns >= FIFTH_COLOR ? COLORS.length : COLORS.length - 1;
+        const newTile = (turns = 0) => ({ color: Math.floor(Math.random() * colorsAt(turns)), value: 1 });
 
         // A square holds a fire, a Firewall ({ kind: 'wall', timer }) or stone ({ kind: 'stone' }).
         const isFire = tile => !tile.kind;
@@ -396,7 +399,7 @@
 
         function newBoard() {
             let board;
-            do board = Array.from({ length: SIZE * SIZE }, newTile); while (findMoves(board).length < START_MATCHES);
+            do board = Array.from({ length: SIZE * SIZE }, () => newTile()); while (findMoves(board).length < START_MATCHES);
             return board;
         }
         /* ==== END RULES ==== */
@@ -427,7 +430,7 @@
 
         /* ---------- Page elements ---------- */
         // One shape per color, so the game doesn't rely on color alone.
-        const SHAPES = ['M6 0 12 11H0Z', 'M1 1H11V11H1Z', 'M6 0A6 6 0 1 1 6 12 6 6 0 1 1 6 0Z', 'M6 0 12 6 6 12 0 6Z'];
+        const SHAPES = ['M6 0 12 11H0Z', 'M1 1H11V11H1Z', 'M6 0A6 6 0 1 1 6 12 6 6 0 1 1 6 0Z', 'M6 0 12 6 6 12 0 6Z', 'M6 0.6 7.7 4.3 11.7 4.7 8.8 7.5 9.5 11.5 6 9.5 2.5 11.5 3.2 7.5 0.3 4.7 4.3 4.3Z'];
         const cellEls = Array.from({ length: SIZE * SIZE }, (_, i) => {
             const el = document.createElement('button');
             el.type = 'button';
@@ -690,7 +693,7 @@
                 for (const [tile] of dragged) tile.ox = tile.oy = 0;
                 const spawn = lesson >= 0 && LESSON[lesson].spawn;
                 empty.forEach((n, k) => {
-                    board[n] = spawn ? { color: spawn[k], value: 1 } : newTile();
+                    board[n] = spawn ? { color: spawn[k], value: 1 } : newTile(turns);
                     ignite(board[n], 120);
                 });
                 tween(320, p => { merged.scale = 1 + Math.sin(p * Math.PI) * .28; });
@@ -739,7 +742,7 @@
                 board[into] = merged;
                 for (const n of quad) {
                     if (n === into) continue;
-                    board[n] = newTile();
+                    board[n] = newTile(turns);
                     ignite(board[n], 120);
                 }
                 tween(380, p => { merged.scale = 1 + Math.sin(p * Math.PI) * .35; });
@@ -770,6 +773,11 @@
                 buzz([20, 40, 20, 40, 60]);
             }
             const news = updateWalls();
+            if (turns === FIFTH_COLOR) {
+                banner = { text: 'Purple joins in!', age: 0, color: COLORS.length - 1, size: .72 };
+                buzz([30, 30, 30]);
+                say('Purple fires join in from now on, so matches get harder to find. Purple matches purple, like any color.');
+            }
             if (news) say(news);
             saveRun();
             checkEnd(thisRun);
@@ -852,6 +860,7 @@
                 <p><b>Flare-up:</b> if the middle is the same color too, it is engulfed. All three numbers add together and the middle counts twice, so trap your biggest fire there.</p>
                 <p><b>Snuffed out:</b> if the middle is another color, its number is lost. Watch out for big ones.</p>
                 <p><b>Quadfire:</b> four fires of one color in a square glow. Tap any of them and all four burn together there. Their numbers add up and the total doubles.</p>
+                <p><b>Purple:</b> from move ${FIFTH_COLOR}, new fires can be purple too, so matches get harder to find.</p>
                 <p><b>Firewall:</b> every so often a wall rises with a countdown. Match any two fires over it to burn it down. If the countdown runs out, it turns to stone and that square is gone for good.</p>
                 <p>Play as long as you can. The run ends when there are no matches and no Quadfires.</p>
                 <p>Pause for a few seconds and two fires you can match will be ringed. You can turn hints off in the menu.</p>`,
@@ -903,9 +912,9 @@
 
         /* ---------- Fire rendering ---------- */
         const canvas = $('fire'), ctx = canvas.getContext('2d');
-        const RGB = [[255, 62, 62], [38, 200, 84], [40, 134, 255], [255, 176, 16]];
-        const HOT = [[255, 176, 120], [190, 255, 150], [150, 228, 255], [255, 240, 130]];
-        const DARK = ['#7a0f2e', '#0a5133', '#122c86', '#8a4300'];
+        const RGB = [[255, 62, 62], [38, 200, 84], [40, 134, 255], [255, 176, 16], [184, 84, 255]];
+        const HOT = [[255, 176, 120], [190, 255, 150], [150, 228, 255], [255, 240, 130], [236, 190, 255]];
+        const DARK = ['#7a0f2e', '#0a5133', '#122c86', '#8a4300', '#4b1385'];
         const INK = '#2a0d4d', GAIN = '#ffe04a', LOSS = '#ff9aa8';
         const CONFETTI = ['#ff4f7b', '#ffd83d', '#5fe08a', '#5cc4ff', '#c98bff', '#ff9330'];
         // Sizes where a fire takes on a new look: side flames, white-hot core, crown, halo, inferno
