@@ -120,6 +120,8 @@
             box-shadow: 0 10px 30px rgba(8, 3, 20, .55);
         }
         .board canvas { position: absolute; pointer-events: none; }
+        /* Full-screen water when a bomb goes off */
+        #water { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
         .cells { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(5, 1fr); }
         .cells button { all: unset; cursor: pointer; touch-action: none; -webkit-touch-callout: none; border-radius: 16px; }
         .cells button:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
@@ -201,6 +203,8 @@
         @keyframes hop { 0%, 100% { transform: scale(1.06, .94); } 50% { transform: translateY(-3px) scale(.96, 1.04); } }
         dialog:has([value="lesson"]) { text-align: left; }
         dialog:has([value="lesson"])::before { display: none; }
+        /* A soaked fire when a water bomb ended the run */
+        dialog.soaked::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 88 100'%3E%3Cg fill='none' stroke='%23d6e8ff' stroke-width='4' stroke-linecap='round' opacity='.85'%3E%3Cpath d='M30 22C24 16 34 11 28 4'/%3E%3Cpath d='M50 18C44 12 54 7 48 0'/%3E%3C/g%3E%3Cg transform='translate(8 22) scale(.8)'%3E%3Cpath d='M44 0C46 22 78 34 78 62 78 82 60 92 40 92S2 82 2 62C2 46 14 38 18 24 24 30 26 34 28 36 38 28 42 14 44 0Z' fill='%237d94c4' stroke='%2324305e' stroke-width='6' stroke-linejoin='round'/%3E%3Cpath d='M42 34C46 48 64 52 64 68 64 82 52 87 40 87S16 82 16 68C16 54 36 50 42 34Z' fill='%23a9c3ea'/%3E%3Cg fill='none' stroke='%2324305e' stroke-width='5' stroke-linecap='round'%3E%3Cpath d='M24 62Q30 68 36 62'/%3E%3Cpath d='M44 62Q50 68 56 62'/%3E%3Cpath d='M32 80Q40 73 48 80'/%3E%3C/g%3E%3C/g%3E%3Cpath d='M68 34C72 42 76 46 76 50A8 8 0 0 1 60 50C60 46 64 42 68 34Z' fill='%236cc4ff' stroke='%2324305e' stroke-width='3.5' stroke-linejoin='round'/%3E%3Cellipse cx='65' cy='48' rx='2' ry='3' fill='%23fff'/%3E%3C/svg%3E"); }
         dialog h2 { margin: 0 0 10px; font-size: 30px; font-weight: 900; line-height: 1.1; text-align: center; color: #ffc938; }
         dialog p { margin: 0 0 10px; line-height: 1.45; font-weight: 600; }
         dialog p b { color: #ffb04a; font-weight: 900; }
@@ -256,6 +260,8 @@
             <button class="btn" id="skip-btn" hidden>Skip</button>
         </div>
     </main>
+
+    <canvas id="water" aria-hidden="true"></canvas>
 
     <dialog id="dialog" aria-labelledby="dlg-title">
         <h2 id="dlg-title"></h2>
@@ -434,6 +440,8 @@
         let paused = null; // the run to return to after the lesson
         let run = 0; // changes on every new board, so late timers from an old one do nothing
         const tweens = [], sparks = [], smoke = [], floaters = [];
+        const drops = [], ripples = []; // water droplets and the rings they leave on the board, in squares
+        let flood = null; // the full-screen water after a bomb goes off
 
         /* ---------- Page elements ---------- */
         // One shape per color, so the game doesn't rely on color alone.
@@ -486,6 +494,7 @@
         let onDialogClose = () => {};
         function showDialog(title, html, buttons, onClose) {
             const last = buttons.length - 1;
+            $('dialog').classList.remove('soaked');
             $('dlg-title').textContent = title;
             $('dlg-body').innerHTML = html;
             $('dlg-actions').innerHTML = buttons.map(([value, text], i) =>
@@ -553,6 +562,9 @@
             // A run that ended with a bomb comes back already soaked
             const boom = wentOff(board);
             drench = boom >= 0 ? { i: boom, age: 1, hit: new Set(board.keys()) } : null;
+            // The water drains away when a new board starts
+            if (drench) flood = fullFlood();
+            else if (flood && !flood.drain) flood.drain = .001;
             board.forEach((tile, i) => { if (drench) tile.scale = isFire(tile) ? 0 : 1; else ignite(tile, i * 12); });
             if (drench) board[boom].scale = 0;
         }
@@ -609,7 +621,7 @@
                 showDialog('Watch out: water bomb', `<p>A ${name} water bomb appeared. If its countdown reaches 0, it goes off, puts out every fire and ends your run. You have <b>${bomb.timer}</b> moves.</p>
                     <p>Defuse it by swiping a ${name} fire into it, or by matching any two fires over it.</p>`,
                     [['ok', 'Got it']], () => say(bombNote(bomb)));
-            }, 800);
+            }, 1500); // after it has dropped in
         }
         const bombNote = bomb => `A ${COLORS[bomb.color]} water bomb. Swipe a ${COLORS[bomb.color]} fire into it, or match two fires over it. ${bomb.timer} ${bomb.timer === 1 ? 'move' : 'moves'} left.`;
 
@@ -619,32 +631,111 @@
             board.forEach(tile => { if (isBomb(tile)) tile.timer = Math.max(0, tile.timer - 1); });
             const boom = wentOff(board);
             if (boom >= 0) return { news: 'A water bomb went off! Every fire is out.', boom };
+            const warning = warnBombs();
             // Bombs appear on their own schedule, even while others are up, and come closer together each time
-            if (turns < nextBomb) return { news: '', boom };
+            if (turns < nextBomb) return { news: warning, boom };
             // The first bomb of a run appears inside the outer ring
             const inner = bombsRisen ? [] : bombSpots(board, true);
             const spots = inner.length ? inner : bombSpots(board);
-            if (!spots.length) return { news: '', boom };
+            if (!spots.length) return { news: warning, boom };
             const i = spots[Math.floor(Math.random() * spots.length)];
             const bomb = { kind: 'bomb', value: 0, timer: BOMB_MOVES, color: newTile(turns).color };
             bombsRisen++;
             nextBomb = turns + Math.max(BOMB_GAP_MIN, BOMB_GAP - bombsRisen);
             board[i] = bomb;
-            ignite(bomb, 150);
-            buzz([30, 30, 30]);
+            dropBomb(bomb, i);
             const name = COLORS[bomb.color];
             return { news: `A ${name} water bomb appeared! Swipe a ${name} fire into it, or match two fires over it, within ${BOMB_MOVES} moves.`, boom };
         }
 
-        // The bomb at `i` goes off: water spreads across the board and puts every fire out
-        function soak(i) {
-            drench = { i, age: 0, hit: new Set([i]) };
-            const bomb = board[i];
-            tween(200, p => { bomb.scale = 1 - p; });
-            shake = .8;
-            buzz([60, 40, 160]);
-            banner = { text: 'Splash!', age: 0, color: 2, size: 1.1 };
+        // How alarmed a bomb is, from 0 (plenty of time) to 1 (goes off after the next move)
+        const urge = timer => timer >= 6 ? 0 : [1, 1, .8, .6, .4, .25][timer];
+        const worstUrge = () => Math.max(0, ...board.filter(tile => isBomb(tile) && tile.timer > 0).map(tile => urge(tile.timer)));
+
+        // A bomb drops in from above the board. Its square is marked first, and it lands with a splash.
+        function dropBomb(bomb, i) {
+            bomb.scale = 1;
+            bomb.drop = 0;
+            buzz([20, 60, 20]);
+            tween(560, p => { bomb.drop = p; }, () => {
+                bomb.drop = 1;
+                bomb.squash = 1;
+                tween(420, p => { bomb.squash = 1 - p; });
+                splash(i, bomb.color, 22, 1.2);
+                shake = Math.max(shake, .45);
+                buzz([35, 30, 60]);
+                banner = { text: 'Water bomb!', age: 0, color: bomb.color, size: .8 };
+            }, 420);
         }
+
+        // After a bomb ticks down: a countdown pop over each bomb near the end, and a warning to show
+        function warnBombs() {
+            let worst = null;
+            board.forEach((tile, i) => {
+                if (!isBomb(tile) || tile.timer > 3) return;
+                floaters.push({ i, text: tile.timer + '!', size: .34 + (3 - tile.timer) * .06, age: 0, fill: '#ff6b7f' });
+                if (!worst || tile.timer < worst.timer) worst = tile;
+            });
+            if (!worst) return '';
+            const name = COLORS[worst.color];
+            if (worst.timer === 1) {
+                banner = { text: 'Last move!', age: 0, color: worst.color, size: .8 };
+                buzz([40, 40, 40, 40, 90]);
+                return `Last chance! The ${name} water bomb goes off after your next move.`;
+            }
+            buzz([25, 30, 25]);
+            return `Hurry! The ${name} water bomb goes off in ${worst.timer} moves.`;
+        }
+
+        // The bomb at `i` goes off: it swells and flashes, then bursts, soaking the board and flooding the screen
+        function soak(i) {
+            const bomb = board[i];
+            buzz([30, 30, 30, 30, 30]);
+            tween(360, p => { bomb.scale = 1 + .5 * p * p; bomb.flash = p; }, () => {
+                bomb.scale = 0;
+                drench = { i, age: 0, hit: new Set([i]) };
+                splash(i, 2, 40, 1.9);
+                shake = 1;
+                buzz([90, 40, 220]);
+                banner = { text: 'Splash!', age: 0, color: 2, size: 1.1 };
+                startFlood(i);
+            });
+        }
+
+        // Water droplets burst from a square, then land and spread out as ripples. The recipe of ballistic drops
+        // that land and leave rings is adapted from pixelfx's water/splash (https://github.com/patch-gg/pixelfx),
+        // MIT License, Copyright (c) 2026 Patch and Copyright (c) 2026 Hugo Duprez.
+        function splash(i, color, count, power = 1) {
+            if (reduceMotion.matches) return;
+            const x = i % SIZE + .5, y = Math.floor(i / SIZE) + .62;
+            ripples.push({ x, y, age: 0, size: 1.2 * power, color });
+            for (let n = 0; n < count; n++) {
+                const angle = -Math.PI / 2 + (Math.random() - .5) * 2.6, speed = (1.6 + Math.random() * 2.6) * power;
+                drops.push({
+                    x: x + (Math.random() - .5) * .3, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+                    floor: y + (Math.random() - .35) * 1.2 * power, r: .035 + Math.random() * .05, color, age: 0
+                });
+            }
+        }
+
+        // The water rises from the bottom of the screen until everything is under, with a crown of water
+        // thrown up where the bomb was. The crown, its torn-off beads and the drops follow pixelfx's
+        // water/splash and water/wave-crash recipes (MIT, as above), redrawn smooth with ink outlines.
+        function startFlood(i) {
+            const box = canvas.getBoundingClientRect(), scale = box.width / (cell * SIZE + pad * 2);
+            const x = box.left + (pad + (i % SIZE + .5) * cell) * scale, y = box.top + (pad + (Math.floor(i / SIZE) + .6) * cell) * scale;
+            flood = { x, y, unit: cell * scale, t: 0, drops: [], bubbles: [], foam: [], beads: false, drain: 0 };
+            if (reduceMotion.matches) return;
+            const reach = Math.min(innerWidth, innerHeight) / 700;
+            for (let n = 0; n < 54; n++) {
+                const angle = -Math.PI / 2 + (Math.random() - .5) * 2.7, speed = (520 + Math.random() * 900) * reach;
+                flood.drops.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, r: 4 + Math.random() * 8 });
+            }
+        }
+        // A run that ended with a bomb comes back with the screen already under water
+        const fullFlood = () => ({ x: 0, y: 0, unit: cell, t: 9, drops: [], bubbles: [], foam: [], beads: true, drain: 0 });
+
+
 
         // A merge goes from the first fire into the second
         // A fire can only be merged into a water bomb, not the other way.
@@ -840,7 +931,7 @@
                 busy = true;
                 const soaked = wentOff(board) >= 0;
                 say(soaked ? 'A water bomb went off! Every fire is out.' : 'No matches left.');
-                setTimeout(() => { if (run === thisRun) endRun(thisRun); }, soaked ? 2400 : 1200);
+                setTimeout(() => { if (run === thisRun) endRun(thisRun); }, soaked ? 2900 : 1200);
             } else if (!findMoves(board).length && !findMerges(board).length) say(QUAD_STUCK);
         }
 
@@ -859,6 +950,7 @@
                 </div>
                 <button type="button" class="btn" id="share-btn">Share</button>`,
                 [['again', 'Play again']], () => startRun());
+            $('dialog').classList.toggle('soaked', soaked);
             $('share-btn').addEventListener('click', shareRun);
         }
 
@@ -1099,7 +1191,13 @@
             }).observe(el, { childList: true });
         }
 
+        const wctx = $('water').getContext('2d');
         function resize() {
+            const wdpr = Math.min(devicePixelRatio || 1, 2);
+            $('water').width = Math.round(innerWidth * wdpr);
+            $('water').height = Math.round(innerHeight * wdpr);
+            wctx.setTransform(wdpr, 0, 0, wdpr, 0, 0);
+            waterShown = true; // redraw it at the new size
             const box = $('stage').getBoundingClientRect();
             // Leave room above and below for the frame around the board
             const size = Math.floor(Math.min(box.width, box.height - 16, 540) / SIZE) * SIZE;
@@ -1265,24 +1363,64 @@
             ctx.arcTo(x, y, x + s, y, r);
             ctx.closePath();
         }
-        // A water bomb: a round bomb full of water in its color on a dark square, edged brighter as the countdown runs low
-        function drawBomb(tile, i, time) {
-            const x = (i % SIZE) * cell, y = Math.floor(i / SIZE) * cell, s = Math.max(0, tile.scale);
+        // A bomb's square: dark, edged in its color, throbbing red near the end; and a target while it drops in
+        function drawBombSquare(tile, i, time, drop, u, urgent) {
+            const x = (i % SIZE) * cell, y = Math.floor(i / SIZE) * cell, still = reduceMotion.matches;
             roundedRect(i, 2.5);
             ctx.fillStyle = '#12183a';
             ctx.fill();
-            const urgent = tile.timer <= 3 && !reduceMotion.matches ? .5 + Math.sin(time * 9) * .5 : 0;
+            if (urgent) {
+                ctx.globalAlpha = .1 + urgent * .22 * u;
+                ctx.fillStyle = '#ff3e5e';
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
             ctx.strokeStyle = urgent ? `rgba(255,${Math.round(236 - urgent * 180)},${Math.round(236 - urgent * 160)},1)` : `rgb(${HOT[tile.color]})`;
-            ctx.lineWidth = 3 + urgent * 3;
+            ctx.lineWidth = 3 + u * 2 + urgent * 4;
             ctx.stroke();
-            if (s < .02) return;
+            if (drop < 1) {
+                // A target on the square it is about to land on, and its shadow growing as it falls
+                const tx = x + cell / 2, ty = y + cell * .62, pulse = still ? 1 : .6 + Math.sin(time * 14) * .4;
+                ctx.beginPath();
+                ctx.ellipse(tx, ty + cell * .2, cell * .3 * (.3 + drop * .7), cell * .09 * (.3 + drop * .7), 0, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(0,0,0,.35)';
+                ctx.fill();
+                ctx.setLineDash([cell * .07, cell * .06]);
+                ctx.lineDashOffset = -time * cell * .4;
+                ctx.beginPath();
+                ctx.arc(tx, ty, cell * .36, 0, Math.PI * 2);
+                ctx.strokeStyle = `rgba(${HOT[tile.color]},${pulse})`;
+                ctx.lineWidth = cell * .035;
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+        }
+
+        // A water bomb: a round bomb full of water in its color on a dark square, edged brighter as the countdown runs low
+        // `falling` draws only a bomb still dropping in, over the fires it passes
+        function drawBomb(tile, i, time, falling) {
+            const x = (i % SIZE) * cell, y = Math.floor(i / SIZE) * cell, s = Math.max(0, tile.scale);
+            const drop = tile.drop === undefined ? 1 : tile.drop;
+            if (falling && drop >= 1) return;
+            // The closer it is to going off, the faster and redder the square pulses
+            const u = drench ? 0 : urge(tile.timer), still = reduceMotion.matches;
+            const beat = still ? (u >= .6 ? 1 : 0) : .5 + Math.sin(time * (4 + u * 16)) * .5;
+            const urgent = u >= .6 ? beat : 0;
+            if (!falling) drawBombSquare(tile, i, time, drop, u, urgent);
+            if (s < .02 || drop <= 0 || (drop < 1 && !falling)) return;
+
             // A round bomb in its color, with water sloshing inside, a cap and a lit fuse
             const cx = x + cell / 2, cy = y + cell * .6, r = cell * .29;
-            const bob = reduceMotion.matches ? 0 : Math.sin(time * 3 + i) * cell * .015 * (1 + urgent * 2);
+            const bob = still ? 0 : Math.sin(time * 3 + i) * cell * .015 * (1 + u * 3);
+            const fall = (1 - drop * drop) * (Math.floor(i / SIZE) + 1.6) * cell;
+            const squash = tile.squash ? Math.sin(tile.squash * Math.PI) * tile.squash * .35 : 0;
+            const wobble = still ? 0 : Math.sin(time * (12 + u * 26) + i) * .16 * u * u;
+            const swell = 1 + beat * .08 * u;
             ctx.save();
-            ctx.translate(cx, cy + bob);
-            ctx.scale(s, s);
-            ctx.translate(-cx, -cy);
+            ctx.translate(cx, cy + bob - fall + r);
+            ctx.rotate(wobble);
+            ctx.scale(s * swell * (1 + squash), s * swell * (1 - squash));
+            ctx.translate(-cx, -cy - r);
             // The fuse, curling up from the cap, with a spark at the tip
             const capX = cx + r * .5, capY = cy - r * .82, tipX = cx + r * 1.05, tipY = cy - r * 1.55;
             ctx.beginPath();
@@ -1298,7 +1436,7 @@
             ctx.lineCap = 'butt';
             // Once the board is soaked, every fuse is out
             if (!drench) {
-                const flick = reduceMotion.matches ? 1 : .8 + Math.sin(time * 23 + i) * .2 + urgent * .3;
+                const flick = (reduceMotion.matches ? 1 : .8 + Math.sin(time * 23 + i) * .2) * (1 + u * .9);
                 ctx.fillStyle = '#ffd83d';
                 star(tipX, tipY, cell * .085 * flick, time * 4);
                 ctx.fillStyle = '#fffbe9';
@@ -1347,6 +1485,13 @@
             ctx.ellipse(cx - r * .45, cy - r * .5, r * .12, r * .22, .6, 0, Math.PI * 2);
             ctx.fillStyle = 'rgba(255,255,255,.8)';
             ctx.fill();
+            // About to burst: it flashes white
+            if (tile.flash) {
+                ctx.beginPath();
+                ctx.arc(cx, cy, r * 1.05, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(255,255,255,${tile.flash * .9})`;
+                ctx.fill();
+            }
             ctx.restore();
         }
 
@@ -1427,6 +1572,7 @@
 
             const flameTime = reduceMotion.matches ? 3 : time, mood = moods();
             for (const glowOnly of [true, false]) board.forEach((tile, i) => drawFlame(tile, i, flameTime, glowOnly, mood[i]));
+            board.forEach((tile, i) => { if (isBomb(tile) && tile.drop < 1) drawBomb(tile, i, time, true); });
 
             for (const w of waves) {
                 if (w.age < 0) continue;
@@ -1511,6 +1657,43 @@
             }
             ctx.globalAlpha = 1;
 
+            for (const rp of ripples) {
+                const e = 1 - (1 - rp.age) ** 3, rx = cell * .5 * rp.size * (.25 + e);
+                ctx.globalAlpha = (1 - rp.age) * .9;
+                ctx.beginPath();
+                ctx.ellipse(rp.x * cell, rp.y * cell, rx, rx * .38, 0, 0, Math.PI * 2);
+                ctx.lineWidth = cell * .05 * (1 - rp.age) + 1;
+                ctx.strokeStyle = `rgb(${HOT[rp.color]})`;
+                ctx.stroke();
+            }
+            ctx.globalAlpha = 1;
+            for (const d of drops) {
+                // Each drop is stretched along the way it is moving
+                const speed = Math.hypot(d.vx, d.vy), len = d.r * cell * (1 + speed * .12);
+                ctx.save();
+                ctx.translate(d.x * cell, d.y * cell);
+                ctx.rotate(Math.atan2(d.vy, d.vx));
+                ctx.beginPath();
+                ctx.ellipse(0, 0, len, d.r * cell, 0, 0, Math.PI * 2);
+                ctx.fillStyle = `rgb(${HOT[d.color]})`;
+                ctx.lineWidth = cell * .025;
+                ctx.strokeStyle = INK;
+                ctx.stroke();
+                ctx.fill();
+                ctx.restore();
+            }
+            // When a bomb is down to its last moves, the whole board throbs red
+            const alarm = worstUrge();
+            if (alarm >= .8 && !drench && !reduceMotion.matches) {
+                const beat = .5 + Math.sin(time * (8 + alarm * 10)) * .5;
+                ctx.save();
+                ctx.globalAlpha = (.25 + alarm * .35) * beat;
+                ctx.strokeStyle = '#ff3e5e';
+                ctx.lineWidth = cell * .08;
+                ctx.strokeRect(-cell * .06, -cell * .06, cell * (SIZE + .12), cell * (SIZE + .12));
+                ctx.restore();
+            }
+
             if (drench) {
                 // Water spreads out from the bomb and settles over the whole board
                 const cx = (drench.i % SIZE + .5) * cell, cy = (Math.floor(drench.i / SIZE) + .5) * cell;
@@ -1537,6 +1720,7 @@
                 const bomb = isBomb(tile);
                 const x = (i % SIZE + .5 + (tile.ox || 0)) * cell, y = (Math.floor(i / SIZE) + .93 - flameSize(tile.value) * .155 + (tile.oy || 0)) * cell;
                 const digits = String(tile.value).length;
+                if (bomb && (tile.drop < 1 || tile.flash)) return;
                 if (bomb) {
                     // The moves left, in a badge on the drop that turns red near the end, and the color's shape in the corner
                     const px = (i % SIZE + .5) * cell, py = (Math.floor(i / SIZE) + .62) * cell, r = cell * .125 * tile.scale;
@@ -1624,7 +1808,7 @@
             for (const f of floaters) {
                 const pop = reduceMotion.matches ? 1 : overshoot(Math.min(1, f.age * 4));
                 ctx.globalAlpha = 1 - f.age ** 3;
-                label(f.text, (f.i % SIZE + .5) * cell, (Math.floor(f.i / SIZE) + .15 - f.age * .5) * cell, cell * (f.size || .34) * 1.2 * pop, GAIN);
+                label(f.text, (f.i % SIZE + .5) * cell, (Math.floor(f.i / SIZE) + .15 - f.age * .5) * cell, cell * (f.size || .34) * 1.2 * pop, f.fill || GAIN);
             }
             ctx.restore();
 
@@ -1686,11 +1870,217 @@
             shown = board.map(tile => tile.color);
         }
 
+        // The full-screen water: drops flung across the screen, a crown at the bomb, and water rising to the top
+        const W = () => innerWidth, H = () => innerHeight;
+        const RISE = .25, FILL = 1.5; // seconds before the water starts rising, and how long it takes to fill
+        function floodLevel() {
+            const f = Math.min(1, Math.max(0, (flood.t - RISE) / FILL)), e = f < .5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2;
+            const full = H() - e * (H() + 80);
+            return flood.drain ? full + (flood.drain ** 2) * (H() + 160) : full;
+        }
+        function updateFlood(dt) {
+            flood.t += dt;
+            if (flood.drain) {
+                flood.drain = Math.min(1, flood.drain + dt * 1.4);
+                if (flood.drain >= 1) return void (flood = null);
+            }
+            const level = floodLevel();
+            for (const d of flood.drops) {
+                d.vy += 2300 * dt;
+                d.x += d.vx * dt;
+                d.y += d.vy * dt;
+                // Drops that fall into the rising water leave foam where they land
+                if (d.vy > 0 && d.y > level) { d.gone = true; flood.foam.push({ x: d.x, age: 0, size: d.r * 2.5 }); }
+                if (d.y > H() + 40) d.gone = true;
+            }
+            flood.drops = flood.drops.filter(d => !d.gone);
+            for (const f of flood.foam) f.age += dt * 1.6;
+            flood.foam = flood.foam.filter(f => f.age < 1);
+            // The crown tears into beads at its lip
+            if (!flood.beads && flood.t > .4 && !reduceMotion.matches) {
+                flood.beads = true;
+                const u = flood.unit, crown = flood.t / .8, w = u * (.45 + crown * 1.35), lip = flood.y + u * .25 - u * 2.2 * Math.sin(Math.min(1, crown * 1.5) * Math.PI / 2);
+                for (let n = 0; n < 7; n++) {
+                    const a = Math.PI * (n + .5) / 7, side = -Math.cos(a);
+                    flood.drops.push({ x: flood.x + side * w, y: lip + Math.sin(a) * w * .28 - u * .3, vx: side * (260 + Math.random() * 220), vy: -420 - Math.random() * 380, r: 5 + Math.random() * 3 });
+                }
+            }
+            if (level < H() && Math.random() < dt * 9 && !reduceMotion.matches) {
+                flood.bubbles.push({ x: Math.random() * W(), y: H() + 12, r: 3 + Math.random() * 8, vy: 70 + Math.random() * 120, seed: Math.random() * 9 });
+            }
+            for (const b of flood.bubbles) b.y -= b.vy * dt;
+            flood.bubbles = flood.bubbles.filter(b => b.y > Math.max(-20, level) - 4);
+        }
+
+        let waterShown = false;
+        function drawWater(time) {
+            const alarm = flood ? 0 : worstUrge(), warn = alarm >= .8 && !reduceMotion.matches;
+            if (!flood && !warn) {
+                if (waterShown) wctx.clearRect(0, 0, W(), H());
+                waterShown = false;
+                return;
+            }
+            waterShown = true;
+            wctx.clearRect(0, 0, W(), H());
+            if (warn) {
+                // A bomb on its last moves: the edges of the screen throb red
+                const beat = .5 + Math.sin(time * (8 + alarm * 10)) * .5;
+                const g = wctx.createRadialGradient(W() / 2, H() / 2, Math.min(W(), H()) * .35, W() / 2, H() / 2, Math.max(W(), H()) * .75);
+                g.addColorStop(0, 'rgba(255,62,94,0)');
+                g.addColorStop(1, `rgba(255,62,94,${(.12 + alarm * .2) * beat})`);
+                wctx.fillStyle = g;
+                wctx.fillRect(0, 0, W(), H());
+                return;
+            }
+            const ink = INK, level = floodLevel(), u = flood.unit, t = flood.t;
+            // The crown: a sheet of water flaring up and out of the bomb like a cup, open at the top,
+            // with fingers along its lip that end in beads
+            const crown = t / .8;
+            if (crown < 1 && !reduceMotion.matches) {
+                const rise = Math.sin(Math.min(1, crown * 1.5) * Math.PI / 2), sink = 1 - Math.max(0, crown - .55) / .45 * .6;
+                const h = u * 2.2 * rise * sink, foot = u * .32, w = u * (.45 + crown * 1.35);
+                const x = flood.x, base = flood.y + u * .25, lip = base - h, open = w * .28;
+                wctx.save();
+                wctx.globalAlpha = Math.min(1, (1 - crown) * 3);
+                wctx.lineJoin = 'round';
+                wctx.lineWidth = 4;
+                wctx.strokeStyle = ink;
+                // The far half of the opening, darker, seen through the cup
+                wctx.beginPath();
+                wctx.ellipse(x, lip, w, open, 0, Math.PI, 0);
+                wctx.fillStyle = '#2a6fe0';
+                wctx.fill();
+                // The walls: two curves flaring out from a narrow foot, joined by the near edge of the lip
+                wctx.beginPath();
+                wctx.moveTo(x - foot, base);
+                wctx.bezierCurveTo(x - foot * 1.1, base - h * .45, x - w * .75, lip + h * .25, x - w, lip);
+                wctx.ellipse(x, lip, w, open, 0, Math.PI, 0, true);
+                wctx.bezierCurveTo(x + w * .75, lip + h * .25, x + foot * 1.1, base - h * .45, x + foot, base);
+                wctx.closePath();
+                const g = wctx.createLinearGradient(0, lip, 0, base);
+                g.addColorStop(0, '#e2f7ff');
+                g.addColorStop(.45, '#7ccdff');
+                g.addColorStop(1, '#2f78e8');
+                wctx.fillStyle = g;
+                wctx.stroke();
+                wctx.fill();
+                // A bright streak running up each wall
+                wctx.beginPath();
+                wctx.moveTo(x - foot * .5, base - h * .1);
+                wctx.bezierCurveTo(x - foot * .6, base - h * .45, x - w * .55, lip + h * .3, x - w * .72, lip + open * .9);
+                wctx.lineWidth = 3;
+                wctx.strokeStyle = 'rgba(255,255,255,.75)';
+                wctx.stroke();
+                // Fingers along the near edge of the lip, each ending in a bead, until they tear off
+                if (!flood.beads) {
+                    for (let n = 0; n < 7; n++) {
+                        const a = Math.PI * (n + .5) / 7, fx = x - Math.cos(a) * w, fy = lip + Math.sin(a) * open;
+                        const len = u * (.25 + .12 * Math.sin(n * 2.7)) * rise, by = fy - len;
+                        wctx.beginPath();
+                        wctx.moveTo(fx - 4, fy);
+                        wctx.lineTo(fx, by);
+                        wctx.lineTo(fx + 4, fy);
+                        wctx.fillStyle = '#e2f7ff';
+                        wctx.fill();
+                        wctx.beginPath();
+                        wctx.arc(fx, by, 5, 0, Math.PI * 2);
+                        wctx.lineWidth = 2.5;
+                        wctx.strokeStyle = ink;
+                        wctx.stroke();
+                        wctx.fill();
+                    }
+                }
+                wctx.restore();
+            }
+            // The water body, with a moving surface
+            if (level < H()) {
+                const amp = reduceMotion.matches ? 6 : 14, wave = x => level + Math.sin(x * .012 + time * 2.6) * amp + Math.sin(x * .027 - time * 3.7) * amp * .5;
+                wctx.beginPath();
+                wctx.moveTo(0, H() + 10);
+                for (let x = 0; x <= W() + 12; x += 12) wctx.lineTo(x, wave(x));
+                wctx.lineTo(W() + 12, H() + 10);
+                wctx.closePath();
+                const g = wctx.createLinearGradient(0, Math.max(0, level), 0, H());
+                g.addColorStop(0, 'rgba(96,190,255,.72)');
+                g.addColorStop(1, 'rgba(24,60,170,.86)');
+                wctx.fillStyle = g;
+                wctx.fill();
+                wctx.save();
+                wctx.clip();
+                // Bands of light drifting through the water
+                wctx.globalAlpha = .09;
+                wctx.fillStyle = '#e6f8ff';
+                for (let n = 0; n < 6; n++) {
+                    const bx = ((n * 211 + time * 40) % (W() + 400)) - 200;
+                    wctx.beginPath();
+                    wctx.moveTo(bx, 0); wctx.lineTo(bx + 60, 0); wctx.lineTo(bx - 140, H()); wctx.lineTo(bx - 200, H());
+                    wctx.fill();
+                }
+                wctx.globalAlpha = 1;
+                for (const b of flood.bubbles) {
+                    const bx = b.x + Math.sin(time * 3 + b.seed) * 6;
+                    wctx.beginPath();
+                    wctx.arc(bx, b.y, b.r, 0, Math.PI * 2);
+                    wctx.fillStyle = 'rgba(220,245,255,.25)';
+                    wctx.fill();
+                    wctx.lineWidth = 2;
+                    wctx.strokeStyle = 'rgba(235,250,255,.85)';
+                    wctx.stroke();
+                    wctx.beginPath();
+                    wctx.arc(bx - b.r * .35, b.y - b.r * .35, b.r * .25, 0, Math.PI * 2);
+                    wctx.fillStyle = '#fff';
+                    wctx.fill();
+                }
+                wctx.restore();
+                // The surface line: an ink edge with a bright line just under it, and foam where drops landed
+                if (level > -40) {
+                    wctx.beginPath();
+                    for (let x = 0; x <= W() + 12; x += 12) wctx.lineTo(x, wave(x));
+                    wctx.lineWidth = 5;
+                    wctx.strokeStyle = ink;
+                    wctx.stroke();
+                    wctx.beginPath();
+                    for (let x = 0; x <= W() + 12; x += 12) wctx.lineTo(x, wave(x) + 6);
+                    wctx.lineWidth = 3;
+                    wctx.strokeStyle = 'rgba(220,246,255,.9)';
+                    wctx.stroke();
+                    for (const f of flood.foam) {
+                        wctx.globalAlpha = 1 - f.age;
+                        wctx.beginPath();
+                        wctx.ellipse(f.x, wave(f.x), f.size * (1 + f.age * 2), f.size * .5 * (1 + f.age), 0, 0, Math.PI * 2);
+                        wctx.lineWidth = 2.5;
+                        wctx.strokeStyle = '#fff';
+                        wctx.stroke();
+                    }
+                    wctx.globalAlpha = 1;
+                }
+            }
+            // Drops flung across the screen, stretched along the way they move
+            for (const d of flood.drops) {
+                const speed = Math.hypot(d.vx, d.vy), len = d.r * (1 + speed / 700);
+                wctx.save();
+                wctx.translate(d.x, d.y);
+                wctx.rotate(Math.atan2(d.vy, d.vx));
+                wctx.beginPath();
+                wctx.ellipse(0, 0, len, d.r, 0, 0, Math.PI * 2);
+                wctx.fillStyle = '#bfe9ff';
+                wctx.lineWidth = 2.5;
+                wctx.strokeStyle = ink;
+                wctx.stroke();
+                wctx.fill();
+                wctx.beginPath();
+                wctx.ellipse(len * .25, -d.r * .35, len * .3, d.r * .22, 0, 0, Math.PI * 2);
+                wctx.fillStyle = '#fff';
+                wctx.fill();
+                wctx.restore();
+            }
+        }
+
         let last = performance.now();
         function frame(now) {
             requestAnimationFrame(frame);
             const elapsed = now - last;
-            const lively = [tweens, sparks, smoke, floaters, waves, confetti, glints, rings, shells].some(list => list.length) || banner || combo || (drench && drench.age < 1);
+            const lively = [tweens, sparks, smoke, floaters, waves, confetti, glints, rings, shells].some(list => list.length) || banner || combo || (drench && drench.age < 1) || drops.length || ripples.length || flood || worstUrge() >= .6;
             // Idle flames run at about 30fps to save battery; moves animate at full rate
             if (elapsed < 30 && !lively) return;
             last = now;
@@ -1698,7 +2088,7 @@
             waitForHint(ms);
             if (fxRun !== run) {
                 fxRun = run;
-                waves.length = confetti.length = glints.length = rings.length = shells.length = shake = streak = 0;
+                waves.length = confetti.length = glints.length = rings.length = shells.length = drops.length = ripples.length = shake = streak = 0;
                 banner = combo = null;
             }
             for (const t of [...tweens]) {
@@ -1731,6 +2121,25 @@
                 if (sh.age > 0 && !sh.burst && Math.random() < .7) sparks.push({ x: sh.x + (Math.random() - .5) * .06, y: sh.y0 + (sh.y - sh.y0) * (1 - (1 - sh.age) ** 2) + .1, vx: 0, vy: .3, age: .3, color: sh.color });
             }
             if (combo && (combo.age += dt * .55) >= 1) combo = null;
+            for (const d of drops) {
+                d.vy += 9 * dt;
+                d.x += d.vx * dt;
+                d.y += d.vy * dt;
+                // A drop that comes down to where it started leaves a small ring
+                if (d.vy > 0 && d.y >= d.floor) {
+                    d.age = 1;
+                    ripples.push({ x: d.x, y: d.floor, age: 0, size: .25 + d.r * 4, color: d.color });
+                }
+            }
+            for (const rp of ripples) rp.age += dt * 1.5;
+            if (!reduceMotion.matches && !drench) board.forEach((tile, i) => {
+                if (!isBomb(tile) || tile.drop < 1 || tile.flash) return;
+                const u = urge(tile.timer), cx = i % SIZE + .5, cy = Math.floor(i / SIZE) + .6;
+                // A fuse near the end throws sparks, and a bomb on its last moves starts to leak
+                if (Math.random() < u * u * dt * 40) sparks.push({ x: cx + .3, y: cy - .45, vx: (Math.random() - .5) * 1.6, vy: -.8 - Math.random() * 1.2, age: .25, color: 3 });
+                if (u >= .8 && Math.random() < dt * 5 * u) drops.push({ x: cx + (Math.random() - .5) * .3, y: cy + .25, vx: (Math.random() - .5) * .3, vy: .4, floor: cy + .38, r: .03, color: tile.color, age: 0 });
+            });
+            if (flood) updateFlood(dt);
             if (drench && drench.age < 1) {
                 // Each fire goes out in a puff of steam as the water reaches it
                 drench.age = Math.min(1, drench.age + dt * .7);
@@ -1746,10 +2155,11 @@
             for (const f of floaters) f.age += dt * 1.1;
             shake = Math.max(0, shake - dt * 2.2);
             if (banner && (banner.age += dt * .8) >= 1) banner = null;
-            for (const list of [sparks, smoke, floaters, waves, confetti, glints, rings, shells]) {
+            for (const list of [sparks, smoke, floaters, waves, confetti, glints, rings, shells, drops, ripples]) {
                 for (let i = list.length - 1; i >= 0; i--) if (list[i].age >= 1) list.splice(i, 1);
             }
             draw(now / 1000);
+            drawWater(now / 1000);
         }
 
         const savedRun = loadRun();
