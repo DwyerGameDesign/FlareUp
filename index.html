@@ -308,6 +308,17 @@
             return moves;
         }
 
+        // Two touching fires of one color, as { a, b, adj: true }. Either can be merged into the other.
+        function findMerges(board) {
+            const merges = [];
+            for (let i = 0; i < SIZE * SIZE; i++) {
+                for (const j of [i % SIZE < SIZE - 1 ? i + 1 : -1, i + SIZE < SIZE * SIZE ? i + SIZE : -1]) {
+                    if (j >= 0 && isFire(board[i]) && isFire(board[j]) && board[i].color === board[j].color) merges.push({ a: i, b: j, adj: true });
+                }
+            }
+            return merges;
+        }
+
         // A rival middle is snuffed out, and `lost` is its number. A same-color middle counts twice.
         // A Firewall just burns down.
         function engulfResult(board, { a, mid, b }) {
@@ -318,13 +329,19 @@
             return { color: board[a].color, value, bonus, wall, lost: bonus || wall ? 0 : board[mid].value };
         }
 
+        // A merge of two touching fires just adds them. Nothing is lost and nothing counts twice.
+        const moveResult = (board, move) => move.adj
+            ? { color: board[move.a].color, value: board[move.a].value + board[move.b].value, bonus: false, wall: false, lost: 0 }
+            : engulfResult(board, move);
+
         // After a match, the fires behind each outer fire slide one square toward the middle, dragged in
         // behind it. Firewalls and stone stay put and stop the slide. Returns the slides as [from, to] pairs,
         // nearest first, and the square left empty at the far end of each side (the a side first).
-        function pullPlan(board, { a, mid, b }) {
+        // A merge moves a into b, so only the fires behind a slide.
+        function pullPlan(board, { a, mid, b, adj }) {
             const slides = [], empty = [];
-            for (const near of [a, b]) {
-                const step = near - mid; // one square further from the middle
+            for (const [near, centre] of adj ? [[a, b]] : [[a, mid], [b, mid]]) {
+                const step = near - centre; // one square further from the middle
                 const across = Math.abs(step) === 1;
                 let to = near;
                 for (let from = to + step; from >= 0 && from < SIZE * SIZE && isFire(board[from])
@@ -368,7 +385,7 @@
         // A Quadfire burns all four together: their numbers add up and the total doubles.
         const quadValue = (board, quad) => quad.reduce((sum, n) => sum + board[n].value, 0) * QUAD_MULT;
 
-        const isOver = board => !findMoves(board).length && !findQuads(board).length;
+        const isOver = board => !findMoves(board).length && !findMerges(board).length && !findQuads(board).length;
 
         function nextMilestone(peak) {
             let next = FIRST_MILESTONE;
@@ -431,7 +448,7 @@
             { move: { a: 2, mid: 7, b: 12 }, spawn: [0, 3], text: 'Red grew to 3, but the blue 5 was lost. Now see what happens when the middle is red too.' },
             { move: { a: 2, mid: 7, b: 12 }, spawn: [2, 3], text: 'Flare-up! A middle of the same color counts twice. Engulf your red 8 the same way.' }
         ];
-        const openMoves = () => lesson >= 0 ? (LESSON[lesson] ? [LESSON[lesson].move] : []) : findMoves(board);
+        const openMoves = () => lesson >= 0 ? (LESSON[lesson] ? [LESSON[lesson].move] : []) : [...findMoves(board), ...findMerges(board)];
 
         const openQuads = () => lesson >= 0 ? [] : findQuads(board);
         // The biggest quad holding every fire given, or undefined.
@@ -604,7 +621,11 @@
             return `A firewall rose! Match two fires over it within ${WALL_MOVES} moves.`;
         }
 
-        const moveBetween = (a, b) => openMoves().find(m => (m.a === a && m.b === b) || (m.a === b && m.b === a));
+        // A merge goes from the first fire into the second
+        function moveBetween(from, to) {
+            const move = openMoves().find(m => (m.a === from && m.b === to) || (m.a === to && m.b === from));
+            return move && move.adj ? { a: from, b: to, adj: true } : move;
+        }
 
         function tap(i) {
             if (busy) return;
@@ -623,7 +644,7 @@
             selected = selected === i ? -1 : i;
             if (selected >= 0) {
                 const hasPartner = openMoves().some(m => m.a === i || m.b === i);
-                say(hasPartner ? 'Now tap a ringed fire.' : 'No partner two squares away. Try another fire.');
+                say(hasPartner ? 'Now tap a ringed fire.' : 'No fire of its color next to it or two squares away. Try another fire.');
             } else say(lesson >= 0 ? LESSON[lesson].text : '');
             updateUI();
         }
@@ -641,15 +662,19 @@
             const ncol = i % SIZE + dx, nrow = Math.floor(i / SIZE) + dy;
             const quad = ncol >= 0 && ncol < SIZE && nrow >= 0 && nrow < SIZE && quadWith(i, nrow * SIZE + ncol);
             if (quad) return quadfire(quad, nrow * SIZE + ncol);
+            // Swiping into a touching fire of the same color merges them there
+            const merge = ncol >= 0 && ncol < SIZE && nrow >= 0 && nrow < SIZE && moveBetween(i, nrow * SIZE + ncol);
+            if (merge) return play(merge);
             const tile = board[i];
             tween(220, p => { tile.ox = Math.sin(p * Math.PI * 4) * .07 * (1 - p); });
-            say(lesson >= 0 ? 'Swipe one ringed fire toward the other.' : 'The fire two squares that way must be the same color.');
+            say(lesson >= 0 ? 'Swipe one ringed fire toward the other.' : 'The next fire that way, or the one after it, must be the same color.');
             updateUI();
         }
 
         function play(move) {
-            const { a, mid, b } = move;
-            const result = engulfResult(board, move);
+            const { a, b, adj } = move;
+            const mid = adj ? b : move.mid; // where the new fire ends up
+            const result = moveResult(board, move);
             const [tileA, tileMid, tileB] = [board[a], board[mid], board[b]];
             const thisRun = run;
             busy = true;
@@ -658,14 +683,15 @@
             score += result.value;
             buzz(8);
 
-            const stepX = mid - a === 1 ? 1 : 0, stepY = 1 - stepX;
+            const stepX = Math.abs(mid - a) === 1 ? 1 : 0, stepY = 1 - stepX, toward = Math.sign(mid - a);
             const { slides, empty } = pullPlan(board, move);
             // Each dragged fire moves the same way as the outer fire on its side
             const dragged = slides.map(([from, to]) => [board[from], Math.sign(to - from)]);
             tween(260, p => {
                 const e = p * p;
-                tileA.ox = stepX * e; tileA.oy = stepY * e;
-                tileB.ox = -stepX * e; tileB.oy = -stepY * e;
+                tileA.ox = stepX * toward * e; tileA.oy = stepY * toward * e;
+                if (adj) return;
+                tileB.ox = -stepX * toward * e; tileB.oy = -stepY * toward * e;
                 tileMid.scale = 1 - .6 * e;
                 for (const [tile, dir] of dragged) { tile.ox = stepX * dir * e; tile.oy = stepY * dir * e; }
             }, () => {
@@ -695,6 +721,7 @@
 
                 const name = COLORS[result.color];
                 say(result.wall ? `Firewall down! ${name[0].toUpperCase() + name.slice(1)} burned through it and grew to ${result.value}.`
+                    : adj ? `${name[0].toUpperCase() + name.slice(1)} merged into ${result.value}.`
                     : result.bonus ? `Flare-up! The engulfed ${tileMid.value} counted twice, making ${name} ${result.value}.`
                     : `${name[0].toUpperCase() + name.slice(1)} grew to ${result.value}. The ${COLORS[tileMid.color]} ${tileMid.value} was snuffed out.`);
                 busy = false;
@@ -785,7 +812,7 @@
                 busy = true;
                 say('No matches left.');
                 setTimeout(() => { if (run === thisRun) endRun(thisRun); }, 1200);
-            } else if (!findMoves(board).length) say(QUAD_STUCK);
+            } else if (!findMoves(board).length && !findMerges(board).length) say(QUAD_STUCK);
         }
 
         function endRun(thisRun) {
@@ -856,13 +883,14 @@
             showDialog('How to play', `
                 <p>Find two fires of the same color with one square between them. Swipe one toward the other, or tap both.</p>
                 <p>They close in on the fire in the middle and leave one bigger fire there. The fires behind each of the outer two slide one square in after them, and new fires ignite at the far ends. Use this to pull fires where you want them.</p>
+                <p><b>Merge:</b> two fires of the same color side by side can merge. Swipe one into the other, or tap both. Their numbers add up where the second one was, and the fires behind the first slide in after it.</p>
                 <p><b>Flare-up:</b> if the middle is the same color too, it is engulfed. All three numbers add together and the middle counts twice, so trap your biggest fire there.</p>
                 <p><b>Snuffed out:</b> if the middle is another color, its number is lost. Watch out for big ones.</p>
                 <p><b>Quadfire:</b> four fires of one color in a square glow. Tap any of them and all four burn together there. Their numbers add up and the total doubles.</p>
                 <p><b>Purple:</b> from move ${FIFTH_COLOR}, new fires can be purple too, so matches get harder to find.</p>
                 <p><b>Firewall:</b> every so often a wall rises with a countdown. Match any two fires over it to burn it down. If the countdown runs out, it turns to stone and that square is gone for good.</p>
                 <p><b>Score:</b> every match adds the fire it makes to your score, and a Quadfire adds its total. A big fire scores again each time it burns, so keep it alive.</p>
-                <p>Play as long as you can. The run ends when there are no matches and no Quadfires.</p>
+                <p>Play as long as you can. The run ends when there are no matches, merges or Quadfires left.</p>
                 <p>Pause for a few seconds and two fires you can match will be ringed. You can turn hints off in the menu.</p>`,
                 [['lesson', 'Practice'], ['ok', 'Play']], choice => { if (choice === 'lesson') startLesson(); });
         }
@@ -904,7 +932,8 @@
             idle = waiting ? idle + ms : 0;
             if (idle < HINT_MS) return;
             idle = 0;
-            const moves = openMoves();
+            // Point out a match over a middle before a plain merge
+            const all = openMoves(), over = all.filter(m => !m.adj), moves = over.length ? over : all;
             if (moves.length) hinted = moves[Math.floor(Math.random() * moves.length)];
         }
         $('skip-btn').addEventListener('click', endLesson);
@@ -1291,7 +1320,7 @@
                 for (const m of openMoves()) {
                     if (m.a !== selected && m.b !== selected) continue;
                     mood[m.a] = mood[m.b] = 'excited';
-                    if (board[m.mid].color !== board[selected].color) mood[m.mid] = 'worried';
+                    if (!m.adj && board[m.mid].color !== board[selected].color) mood[m.mid] = 'worried';
                 }
             } else {
                 const next = hinted || (lesson >= 0 && !busy && LESSON[lesson] && LESSON[lesson].move);
@@ -1456,7 +1485,7 @@
                     const other = m.a === selected ? m.b : m.a;
                     ring(other, pulse, 3);
                     // Preview what this match would make
-                    const { value, lost } = engulfResult(board, m);
+                    const { value, lost } = moveResult(board, m);
                     tag(other, '=' + value, GAIN);
                     if (lost > 1) tag(m.mid, '-' + lost, LOSS);
                 }
