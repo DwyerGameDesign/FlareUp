@@ -87,7 +87,7 @@
             background: var(--c) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='%23fff' stroke-width='3.500' stroke-linecap='round'%3E%3Cpath d='M3 5h18M3 12h18M3 19h18'/%3E%3C/svg%3E") center / 24px no-repeat;
         }
 
-        /* One slim strip: this run's fire, the record, moves made */
+        /* One slim strip: this run's score, the record, moves made */
         .stats {
             grid-area: stats;
             display: grid;
@@ -102,7 +102,11 @@
         }
         .stats div + div { border-left: 1px solid var(--edge); }
         .stats b { display: block; color: var(--text); font-size: 20px; font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; }
-        .stats #fire-now { color: #ffd83d; }
+        .stats #score { color: #ffd83d; }
+        .result { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; text-align: center; color: var(--muted); font-size: 13px; }
+        .result div { padding: 10px 4px; background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; }
+        .result b { display: block; color: #ffd83d; font-size: 30px; font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; }
+        .result small { display: block; margin-top: 2px; color: var(--text); font-size: 12px; font-weight: 700; }
 
         .stage { grid-area: board; display: grid; place-items: center; min-width: 0; min-height: 0; }
         .board { position: relative; touch-action: none; }
@@ -237,7 +241,7 @@
             <button class="btn" id="menu-btn" aria-label="Menu" aria-haspopup="dialog"></button>
         </header>
         <div class="stats">
-            <div><b id="fire-now">0</b>Fire</div>
+            <div><b id="score">0</b>Score</div>
             <div><b id="best">0</b>Best</div>
             <div><b id="turns">0</b>Moves</div>
         </div>
@@ -388,10 +392,12 @@
         };
 
         let board;
-        let peak, turns; // this run's biggest fire and moves made
+        let peak, turns, score; // this run's biggest fire, moves made, and total burned
         let nextWall; // the move on or after which the next Firewall rises
         let wallsRisen; // how many Firewalls this run has had
-        let best = store.get('best.endless', 0), newBest = false;
+        // The best score, and the biggest fire of any run (kept from before runs were scored)
+        let best = store.get('best.score', 0), bestFire = store.get('best.endless', 0);
+        let newBest = false, newBestFire = false;
         const GAME_URL = 'https://dwyergamedesign.github.io/FlareUp/';
         let selected = -1;
         let hinted = null;
@@ -434,7 +440,7 @@
         const QUAD_STUCK = 'No matches left, but you have a Quadfire! Tap the glowing square.';
 
         function updateUI() {
-            $('fire-now').textContent = peak;
+            $('score').textContent = score;
             $('best').textContent = best;
             $('turns').textContent = turns;
             $('skip-btn').hidden = lesson < 0;
@@ -467,7 +473,7 @@
 
         /* ---------- Game flow ---------- */
         // The run is saved after every move, so closing the page doesn't lose it.
-        const runState = () => ({ board: board.map(({ kind, color, value, timer }) => ({ kind, color, value, timer })), peak, turns, nextWall, wallsRisen, newBest });
+        const runState = () => ({ board: board.map(({ kind, color, value, timer }) => ({ kind, color, value, timer })), peak, turns, score, nextWall, wallsRisen, newBest, newBestFire });
         const saveRun = () => store.set('run', JSON.stringify(runState()));
 
         // The saved run, or null if there isn't a usable one.
@@ -487,7 +493,7 @@
         function startRun(saved) {
             lesson = -1;
             setBoard(saved);
-            say(turns ? 'Welcome back. Your run is right where you left it.' : 'Grow the biggest fire you can. Keep matches open.');
+            say(turns ? 'Welcome back. Your run is right where you left it.' : 'Every match adds its new fire to your score. Keep big fires burning and matches open.');
             saveRun();
             checkEnd(run);
             introduceQuad(run);
@@ -499,11 +505,16 @@
             board = saved ? saved.board : newBoard();
             peak = saved ? saved.peak : 1;
             turns = saved ? saved.turns : 0;
+            // Runs saved before scoring start at 0
+            score = saved && Number.isInteger(saved.score) && saved.score >= 0 ? saved.score : 0;
             nextWall = saved && saved.nextWall >= 0 ? saved.nextWall : FIRST_WALL;
             // Runs saved before this was counted have had a wall if one is up or one turned to stone
             wallsRisen = saved && Number.isInteger(saved.wallsRisen) ? saved.wallsRisen
                 : saved && saved.board.some(tile => tile.kind) ? 1 : 0;
-            newBest = saved ? saved.newBest === true : false;
+            // Before scoring, newBest meant a new biggest fire
+            const scored = saved && Number.isInteger(saved.score);
+            newBest = scored ? saved.newBest === true : false;
+            newBestFire = saved ? (scored ? saved.newBestFire : saved.newBest) === true : false;
             selected = -1;
             hinted = null;
             busy = false;
@@ -532,7 +543,7 @@
             say(`${peak}! That is how you grow a huge fire.`);
             setTimeout(() => {
                 if (run !== thisRun) return;
-                showDialog('You are ready', '<p>Grow the biggest fire you can. The run ends when you have no moves left, so keep matches open.</p>',
+                showDialog('You are ready', '<p>Every match adds the fire it makes to your score, so a big fire scores again each time you use it. The run ends when you have no moves left, so keep matches open.</p>',
                     [['ok', 'Start']], endLesson);
             }, 1400);
         }
@@ -644,6 +655,7 @@
             busy = true;
             selected = -1;
             turns++;
+            score += result.value;
             buzz(8);
 
             const stepX = mid - a === 1 ? 1 : 0, stepY = 1 - stepX;
@@ -678,7 +690,8 @@
                 // Losing a 1 is routine. Anything bigger smokes and buzzes harder the more was lost.
                 const loss = Math.min(10, Math.log2(result.lost || 1));
                 if (loss) puff(mid, Math.round(4 + loss * 4));
-                floaters.push({ i: mid, text: loss ? '-' + result.lost : '=' + result.value, size: .34 + loss * .02, age: 0 });
+                floaters.push({ i: mid, text: '+' + result.value, size: .34, age: 0 });
+                if (loss) floaters.push({ i: mid, text: '-' + result.lost, size: .3 + loss * .02, age: 0, dy: .45 });
                 buzz(result.bonus || result.wall ? [20, 40, 30] : Math.round(18 + loss * 16));
 
                 const name = COLORS[result.color];
@@ -701,6 +714,7 @@
             selected = -1;
             hinted = null;
             turns++;
+            score += value;
             buzz(8);
             tween(300, p => {
                 const e = p * p;
@@ -723,7 +737,7 @@
                 glint(into, color);
                 flameRing(into, color, 1.7);
                 countCombo(true, color);
-                floaters.push({ i: into, text: '=' + value, size: .42, age: 0 });
+                floaters.push({ i: into, text: '+' + value, size: .42, age: 0 });
                 buzz([20, 40, 20, 40, 40]);
                 say(`Quadfire! Four ${COLORS[color]} fires burned together into ${value}.`);
                 busy = false;
@@ -738,10 +752,15 @@
             if (lesson >= 0) return nextLessonStep(thisRun);
             const milestone = nextMilestone(peak);
             peak = Math.max(peak, biggestFire(board));
-            if (peak > best) {
-                best = peak;
+            if (score > best) {
+                best = score;
                 newBest = true;
-                store.set('best.endless', best);
+                store.set('best.score', best);
+            }
+            if (peak > bestFire) {
+                bestFire = peak;
+                newBestFire = true;
+                store.set('best.endless', bestFire);
             }
             if (peak >= milestone) {
                 say(`You reached ${nextMilestone(peak) / 2}! Next up: ${nextMilestone(peak)}.`);
@@ -776,8 +795,12 @@
                 $('dialog').addEventListener('close', () => { if (run === thisRun) endRun(thisRun); }, { once: true });
                 return;
             }
-            showDialog('Burned out', `<p>No matches left. Your biggest fire was <b>${peak}</b>, and you lasted <b>${turns}</b> ${turns === 1 ? 'move' : 'moves'}.</p>
-                <p>${newBest ? 'That is a new best!' : `Your best fire is ${best}.`}</p>
+            const moves = `${turns} ${turns === 1 ? 'move' : 'moves'}`;
+            showDialog('Burned out', `<p>No matches left after ${moves}.</p>
+                <div class="result">
+                    <div><b>${score}</b>Score<small>${newBest ? 'New best!' : `Best ${best}`}</small></div>
+                    <div><b>${peak}</b>Biggest fire<small>${newBestFire ? 'New best!' : `Best ${bestFire}`}</small></div>
+                </div>
                 <button type="button" class="btn" id="share-btn">Share</button>`,
                 [['again', 'Play again']], () => startRun());
             $('share-btn').addEventListener('click', shareRun);
@@ -786,7 +809,7 @@
         // Opens the phone's share sheet, or copies the text where there isn't one.
         async function shareRun() {
             const button = $('share-btn');
-            const text = `My biggest fire in FlareUp was ${peak}. Can you beat it?`;
+            const text = `I burned ${score} in FlareUp, with a biggest fire of ${peak}. Can you beat it?`;
             try {
                 if (navigator.share) return await navigator.share({ text, url: GAME_URL });
                 await navigator.clipboard.writeText(`${text} ${GAME_URL}`);
@@ -839,6 +862,7 @@
                 <p><b>Quadfire:</b> four fires of one color in a square glow. Tap any of them and all four burn together there. Their numbers add up and the total doubles.</p>
                 <p><b>Purple:</b> from move ${FIFTH_COLOR}, new fires can be purple too, so matches get harder to find.</p>
                 <p><b>Firewall:</b> every so often a wall rises with a countdown. Match any two fires over it to burn it down. If the countdown runs out, it turns to stone and that square is gone for good.</p>
+                <p><b>Score:</b> every match adds the fire it makes to your score, and a Quadfire adds its total. A big fire scores again each time it burns, so keep it alive.</p>
                 <p>Play as long as you can. The run ends when there are no matches and no Quadfires.</p>
                 <p>Pause for a few seconds and two fires you can match will be ringed. You can turn hints off in the menu.</p>`,
                 [['lesson', 'Practice'], ['ok', 'Play']], choice => { if (choice === 'lesson') startLesson(); });
@@ -1005,7 +1029,7 @@
         }
 
         // Numbers and messages pop when they change
-        for (const el of [$('fire-now'), $('best'), $('turns'), $('msg')]) {
+        for (const el of [$('score'), $('best'), $('turns'), $('msg')]) {
             let text = el.textContent;
             new MutationObserver(() => {
                 if (el.textContent === text) return;
@@ -1487,7 +1511,7 @@
             for (const f of floaters) {
                 const pop = reduceMotion.matches ? 1 : overshoot(Math.min(1, f.age * 4));
                 ctx.globalAlpha = 1 - f.age ** 3;
-                label(f.text, (f.i % SIZE + .5) * cell, (Math.floor(f.i / SIZE) + .15 - f.age * .5) * cell, cell * (f.size || .34) * 1.2 * pop, f.text[0] === '-' ? LOSS : GAIN);
+                label(f.text, (f.i % SIZE + .5) * cell, (Math.floor(f.i / SIZE) + .15 + (f.dy || 0) - f.age * .5) * cell, cell * (f.size || .34) * 1.2 * pop, f.text[0] === '-' ? LOSS : GAIN);
             }
             ctx.restore();
 
