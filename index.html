@@ -691,7 +691,6 @@
                 const loss = Math.min(10, Math.log2(result.lost || 1));
                 if (loss) puff(mid, Math.round(4 + loss * 4));
                 floaters.push({ i: mid, text: '+' + result.value, size: .34, age: 0 });
-                if (loss) floaters.push({ i: mid, text: '-' + result.lost, size: .3 + loss * .02, age: 0, dy: .45 });
                 buzz(result.bonus || result.wall ? [20, 40, 30] : Math.round(18 + loss * 16));
 
                 const name = COLORS[result.color];
@@ -1511,7 +1510,7 @@
             for (const f of floaters) {
                 const pop = reduceMotion.matches ? 1 : overshoot(Math.min(1, f.age * 4));
                 ctx.globalAlpha = 1 - f.age ** 3;
-                label(f.text, (f.i % SIZE + .5) * cell, (Math.floor(f.i / SIZE) + .15 + (f.dy || 0) - f.age * .5) * cell, cell * (f.size || .34) * 1.2 * pop, f.text[0] === '-' ? LOSS : GAIN);
+                label(f.text, (f.i % SIZE + .5) * cell, (Math.floor(f.i / SIZE) + .15 - f.age * .5) * cell, cell * (f.size || .34) * 1.2 * pop, GAIN);
             }
             ctx.restore();
 
