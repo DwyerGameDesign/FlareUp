@@ -13,7 +13,7 @@ FlareUp is a fire-matching puzzle game where you close in from both sides on wha
 - **Snuffed out:** if the middle is another color, its number is lost. Watch out for big ones.
 - **Quadfire:** four fires of one color in a square glow. Tap any of them and all four burn together there. Their numbers add up and the total doubles.
 - **Purple:** from move 25, new fires can be purple as well as red, green, blue and yellow, so matches get harder to find.
-- **Firewall:** from move 15, a wall rises every so often with a countdown of 8 moves. Match any two fires over it to burn it down. If the countdown runs out, it turns to stone and that square is gone for good. Walls never rise in corners or anywhere they could not be burned, and the first one of a run always rises away from the edge.
+- **Firewall:** from move 15, walls rise with a countdown of 8 moves. Each one comes a move sooner than the last, down to one every 6 moves, and more than one can be up at once. Match any two fires over it to burn it down. If the countdown runs out, it turns to stone and that square is gone for good. Walls never rise in corners or anywhere they could not be burned, and the first one of a run always rises away from the edge. Stone is what usually ends a run.
 - **Score:** every match adds the fire it makes to your score, and a Quadfire adds its total. A big fire scores again each time it burns, so keeping it alive pays off.
 - Play as long as you can. The run ends when there are no matches, merges or Quadfires left, and shows your score and your biggest fire, each with its best.
 - Pause for a few seconds and two fires you can match are ringed. Turn hints off in the menu if you'd rather find them yourself.

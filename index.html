@@ -274,7 +274,8 @@
         const START_MATCHES = 8;  // a new board has at least this many matches open
         const QUAD_MULT = 2;      // a Quadfire's total is multiplied by this
         const FIRST_WALL = 15;    // move when the first Firewall rises
-        const WALL_EVERY = 15;    // moves between one Firewall ending and the next rising
+        const WALL_GAP = 15;      // moves from one Firewall rising to the next, at first
+        const WALL_GAP_MIN = 6;   // each wall brings the next one a move sooner, down to this
         const WALL_MOVES = 8;     // moves you get to burn a Firewall down before it turns to stone
         const FIRST_MILESTONE = 16;
         const HINT_MS = 6000;     // how long to wait without input before ringing a match
@@ -604,10 +605,10 @@
                 puff(i, 16);
                 shake = .5;
                 buzz([40, 30, 60]);
-                nextWall = turns + WALL_EVERY;
                 news = 'The firewall turned to stone. That square is gone for good.';
             });
-            if (turns < nextWall || board.some(tile => tile.kind === 'wall')) return news;
+            // Walls rise on their own schedule, even while others are up, and come closer together each time
+            if (turns < nextWall) return news;
             // The first wall of a run rises inside the outer ring
             const inner = wallsRisen ? [] : wallSpots(board, true);
             const spots = inner.length ? inner : wallSpots(board);
@@ -615,6 +616,7 @@
             const i = spots[Math.floor(Math.random() * spots.length)];
             const wall = { kind: 'wall', value: 0, timer: WALL_MOVES };
             wallsRisen++;
+            nextWall = turns + Math.max(WALL_GAP_MIN, WALL_GAP - wallsRisen);
             board[i] = wall;
             ignite(wall, 150);
             buzz([30, 30, 30]);
@@ -711,7 +713,6 @@
                 countCombo(result.bonus || result.wall, result.color);
                 if (result.wall) {
                     banner = { text: 'Firewall down!', age: 0, color: result.color, size: .72 };
-                    nextWall = turns + WALL_EVERY;
                 }
                 // Losing a 1 is routine. Anything bigger smokes and buzzes harder the more was lost.
                 const loss = Math.min(10, Math.log2(result.lost || 1));
@@ -888,7 +889,7 @@
                 <p><b>Snuffed out:</b> if the middle is another color, its number is lost. Watch out for big ones.</p>
                 <p><b>Quadfire:</b> four fires of one color in a square glow. Tap any of them and all four burn together there. Their numbers add up and the total doubles.</p>
                 <p><b>Purple:</b> from move ${FIFTH_COLOR}, new fires can be purple too, so matches get harder to find.</p>
-                <p><b>Firewall:</b> every so often a wall rises with a countdown. Match any two fires over it to burn it down. If the countdown runs out, it turns to stone and that square is gone for good.</p>
+                <p><b>Firewall:</b> every so often a wall rises with a countdown. Match any two fires over it to burn it down. If the countdown runs out, it turns to stone and that square is gone for good. Walls come more and more often, and more than one can be up at once.</p>
                 <p><b>Score:</b> every match adds the fire it makes to your score, and a Quadfire adds its total. A big fire scores again each time it burns, so keep it alive.</p>
                 <p>Play as long as you can. The run ends when there are no matches, merges or Quadfires left.</p>
                 <p>Pause for a few seconds and two fires you can match will be ringed. You can turn hints off in the menu.</p>`,
