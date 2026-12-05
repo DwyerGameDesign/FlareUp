@@ -283,6 +283,8 @@
         const BOMB_GAP = 15;      // moves from one water bomb appearing to the next, at first
         const BOMB_GAP_MIN = 6;   // each bomb brings the next one a move sooner, down to this
         const BOMB_MOVES = 8;     // moves you get to defuse a water bomb before it goes off and ends the run
+        const BOMB_NEED = 3;      // the first water bomb takes a fire of at least this much to defuse
+        const BOMB_NEED_EVERY = 5; // after that, bombs need one more for every this many moves played
         const FIRST_MILESTONE = 16;
         const HINT_MS = 6000;     // how long to wait without input before ringing a match
         const FIFTH_COLOR = 25;   // move from which new fires can be the fifth color, so matches get scarcer
@@ -291,16 +293,19 @@
         const colorsAt = turns => turns >= FIFTH_COLOR ? COLORS.length : COLORS.length - 1;
         const newTile = (turns = 0) => ({ color: Math.floor(Math.random() * colorsAt(turns)), value: 1 });
 
-        // A square holds a fire or a water bomb ({ kind: 'bomb', color, timer }).
+        // A square holds a fire or a water bomb ({ kind: 'bomb', color, timer, need }).
         const isFire = tile => !tile.kind;
         const isBomb = tile => tile.kind === 'bomb';
         // A bomb whose countdown ran out. It ends the run.
         const wentOff = board => board.findIndex(tile => isBomb(tile) && tile.timer <= 0);
+        // How big a fire it takes to defuse a bomb that appears after `turns` moves. Never more than the biggest fire up.
+        const bombNeed = (turns, biggest) => Math.min(biggest, BOMB_NEED + Math.floor(Math.max(0, turns - FIRST_BOMB) / BOMB_NEED_EVERY));
+        const needOf = bomb => bomb.need || 1;
 
-        // Two fires of one color can close in on a fire or a water bomb of any color.
+        // Two fires of one color can close in on a fire, or on a water bomb of any color if together they make its need.
         function canCross(board, a, mid, b) {
-            const [A, B] = [board[a], board[b]];
-            return isFire(A) && isFire(B) && A.color === B.color;
+            const [A, M, B] = [board[a], board[mid], board[b]];
+            return isFire(A) && isFire(B) && A.color === B.color && (!isBomb(M) || A.value + B.value >= needOf(M));
         }
 
         // Every legal move as { a, mid, b } board indexes.
@@ -318,15 +323,16 @@
         }
 
         // Two touching fires of one color, as { a, b, adj: true }. Either can be merged into the other.
-        // A fire touching a water bomb of its color can be merged into it to defuse it: { a: fire, b: bomb, adj, defuse }.
+        // A fire touching a water bomb of its color can be merged into it to defuse it, if it is at least the bomb's need:
+        // { a: fire, b: bomb, adj, defuse }.
         function findMerges(board) {
             const merges = [];
             for (let i = 0; i < SIZE * SIZE; i++) {
                 for (const j of [i % SIZE < SIZE - 1 ? i + 1 : -1, i + SIZE < SIZE * SIZE ? i + SIZE : -1]) {
                     if (j < 0 || board[i].color !== board[j].color) continue;
                     if (isFire(board[i]) && isFire(board[j])) merges.push({ a: i, b: j, adj: true });
-                    else if (isFire(board[i]) && isBomb(board[j])) merges.push({ a: i, b: j, adj: true, defuse: true });
-                    else if (isBomb(board[i]) && isFire(board[j])) merges.push({ a: j, b: i, adj: true, defuse: true });
+                    else if (isFire(board[i]) && isBomb(board[j]) && board[i].value >= needOf(board[j])) merges.push({ a: i, b: j, adj: true, defuse: true });
+                    else if (isBomb(board[i]) && isFire(board[j]) && board[j].value >= needOf(board[i])) merges.push({ a: j, b: i, adj: true, defuse: true });
                 }
             }
             return merges;
@@ -481,7 +487,7 @@
             $('msg').classList.toggle('lesson', lesson >= 0);
             cellEls.forEach((el, i) => {
                 const tile = board[i];
-                el.setAttribute('aria-label', `Row ${Math.floor(i / SIZE) + 1}, column ${i % SIZE + 1}: ` + (isBomb(tile) ? `${COLORS[tile.color]} water bomb, ${tile.timer} moves left`
+                el.setAttribute('aria-label', `Row ${Math.floor(i / SIZE) + 1}, column ${i % SIZE + 1}: ` + (isBomb(tile) ? `${COLORS[tile.color]} water bomb, needs ${needOf(tile)} or more, ${tile.timer} moves left`
                     : `${COLORS[tile.color]} ${tile.value}`));
                 el.setAttribute('aria-pressed', i === selected);
             });
@@ -508,7 +514,7 @@
 
         /* ---------- Game flow ---------- */
         // The run is saved after every move, so closing the page doesn't lose it.
-        const runState = () => ({ board: board.map(({ kind, color, value, timer }) => ({ kind, color, value, timer })), peak, turns, score, nextBomb, bombsRisen, newBest, newBestFire });
+        const runState = () => ({ board: board.map(({ kind, color, value, timer, need }) => ({ kind, color, value, timer, need })), peak, turns, score, nextBomb, bombsRisen, newBest, newBestFire });
         const saveRun = () => store.set('run', JSON.stringify(runState()));
 
         // The saved run, or null if there isn't a usable one.
@@ -517,7 +523,7 @@
             const whole = (n, min) => Number.isInteger(n) && n >= min;
             const okColor = tile => whole(tile.color, 0) && tile.color < COLORS.length;
             const okTile = tile => tile && (tile.kind === 'stone' || (tile.kind === 'wall' && whole(tile.timer, 1))
-                || (tile.kind === 'bomb' && okColor(tile) && whole(tile.timer, 0))
+                || (tile.kind === 'bomb' && okColor(tile) && whole(tile.timer, 0) && (tile.need === undefined || whole(tile.need, 1)))
                 || (tile.kind === undefined && okColor(tile) && whole(tile.value, 1)));
             const ok = saved && Array.isArray(saved.board) && saved.board.length === SIZE * SIZE
                 && saved.board.every(okTile) && whole(saved.peak, 1) && whole(saved.turns, 0);
@@ -619,11 +625,11 @@
                 press = null;
                 const name = COLORS[bomb.color];
                 showDialog('Watch out: water bomb', `<p>A ${name} water bomb appeared. If its countdown reaches 0, it goes off, puts out every fire and ends your run. You have <b>${bomb.timer}</b> moves.</p>
-                    <p>Defuse it by swiping a ${name} fire into it, or by matching any two fires over it.</p>`,
+                    <p>Defuse it with at least <b>${needOf(bomb)}</b>, the number on top: swipe a ${name} fire that big into it, or match two fires over it that add up to that much. Later bombs need bigger fires.</p>`,
                     [['ok', 'Got it']], () => say(bombNote(bomb)));
             }, 1500); // after it has dropped in
         }
-        const bombNote = bomb => `A ${COLORS[bomb.color]} water bomb. Swipe a ${COLORS[bomb.color]} fire into it, or match two fires over it. ${bomb.timer} ${bomb.timer === 1 ? 'move' : 'moves'} left.`;
+        const bombNote = bomb => `A ${COLORS[bomb.color]} water bomb that needs ${needOf(bomb)}. Swipe a ${COLORS[bomb.color]} fire of ${needOf(bomb)} or more into it, or match two fires over it that add up to ${needOf(bomb)}. ${bomb.timer} ${bomb.timer === 1 ? 'move' : 'moves'} left.`;
 
         // After each move: water bombs count down, and a new one appears when it is due.
         // Returns news to show, and the square of a bomb that went off, or -1.
@@ -639,13 +645,13 @@
             const spots = inner.length ? inner : bombSpots(board);
             if (!spots.length) return { news: warning, boom };
             const i = spots[Math.floor(Math.random() * spots.length)];
-            const bomb = { kind: 'bomb', value: 0, timer: BOMB_MOVES, color: newTile(turns).color };
+            const bomb = { kind: 'bomb', value: 0, timer: BOMB_MOVES, color: newTile(turns).color, need: bombNeed(turns, biggestFire(board)) };
             bombsRisen++;
             nextBomb = turns + Math.max(BOMB_GAP_MIN, BOMB_GAP - bombsRisen);
             board[i] = bomb;
             dropBomb(bomb, i);
             const name = COLORS[bomb.color];
-            return { news: `A ${name} water bomb appeared! Swipe a ${name} fire into it, or match two fires over it, within ${BOMB_MOVES} moves.`, boom };
+            return { news: `A ${name} water bomb appeared! Defuse it with ${bomb.need} or more within ${BOMB_MOVES} moves.`, boom };
         }
 
         // How alarmed a bomb is, from 0 (plenty of time) to 1 (goes off after the next move)
@@ -768,6 +774,22 @@
             updateUI();
         }
 
+        // Why a swipe at a water bomb did nothing, if the fire (or the pair) was too small for it; otherwise ''.
+        function tooSmall(i, dx, dy) {
+            const at = (k) => {
+                const col = i % SIZE + dx * k, row = Math.floor(i / SIZE) + dy * k;
+                return col >= 0 && col < SIZE && row >= 0 && row < SIZE ? row * SIZE + col : -1;
+            };
+            const [near, far] = [at(1), at(2)], tile = board[i];
+            if (near < 0 || !isBomb(board[near])) return '';
+            const bomb = board[near];
+            const other = far >= 0 && board[far];
+            if (other && isFire(other) && other.color === tile.color && tile.value + other.value < needOf(bomb))
+                return `This water bomb needs ${needOf(bomb)}. These two ${COLORS[tile.color]} fires only make ${tile.value + other.value}.`;
+            if (bomb.color === tile.color && tile.value < needOf(bomb)) return `This water bomb needs ${needOf(bomb)}. Your ${COLORS[tile.color]} ${tile.value} is too small.`;
+            return '';
+        }
+
         function swipe(i, dx, dy) {
             if (busy) return;
             if (!isFire(board[i])) return tap(i);
@@ -786,7 +808,7 @@
             if (merge) return play(merge);
             const tile = board[i];
             tween(220, p => { tile.ox = Math.sin(p * Math.PI * 4) * .07 * (1 - p); });
-            say(lesson >= 0 ? 'Swipe one ringed fire toward the other.' : 'The next fire that way, or the one after it, must be the same color.');
+            say(lesson >= 0 ? 'Swipe one ringed fire toward the other.' : tooSmall(i, dx, dy) || 'The next fire that way, or the one after it, must be the same color.');
             updateUI();
         }
 
@@ -1006,7 +1028,7 @@
                 <p><b>Flare-up:</b> if the middle is the same color too, its number counts twice, so trap your biggest fire there.</p>
                 <p><b>Quadfire:</b> four fires of one color in a square glow. Tap any of them and all four burn together there. Their numbers add up and the total doubles.</p>
                 <p><b>Purple:</b> from move ${FIFTH_COLOR}, new fires can be purple too, so matches get harder to find.</p>
-                <p><b>Water bomb:</b> every so often a colored water bomb appears with a countdown. Defuse it by swiping a fire of its color into it, or by matching any two fires over it. If the countdown runs out, it goes off, puts out every fire and ends the run. Bombs come more and more often, and more than one can be up at once.</p>
+                <p><b>Water bomb:</b> every so often a colored water bomb appears with a countdown. The number on top is what it takes to defuse it: swipe a fire of its color at least that big into it, or match two fires over it that add up to at least that much. Later bombs need bigger fires. If the countdown runs out, it goes off, puts out every fire and ends the run. Bombs come more and more often, and more than one can be up at once.</p>
                 <p><b>Score:</b> every match adds the fire it makes to your score, and a Quadfire adds its total. A big fire scores again each time it burns, so keep it alive.</p>
                 <p>Play as long as you can. The run ends when a water bomb goes off, or when there are no matches, merges or Quadfires left.</p>
                 <p>Pause for a few seconds and two fires you can match will be ringed. You can turn hints off in the menu.</p>`,
@@ -1728,6 +1750,8 @@
                     ctx.lineWidth = cell * .03;
                     ctx.stroke();
                     label(tile.timer, px, py, cell * .2 * tile.scale);
+                    // What it takes to defuse it, across the top of the square
+                    label(needOf(tile) + '+', (i % SIZE + .44) * cell, (Math.floor(i / SIZE) + .16) * cell, cell * .2 * tile.scale, GAIN);
                 }
                 if (!bomb) label(tile.value, x, y, cell * Math.min(.26 + stageOf(tile.value) * .045, 1.2 / digits) * tile.scale);
                 ctx.save();
