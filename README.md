@@ -7,15 +7,15 @@ FlareUp is a fire-matching puzzle game where you close in from both sides on wha
 ## How to play
 
 - Find two fires of the same color with one square between them. Swipe one toward the other, or tap both.
-- They close in on the fire in the middle and leave one bigger fire there. The fires behind each of the outer two slide one square in after them, and new fires ignite at the far ends. Firewalls and stone don't move, and they stop the slide.
+- They close in on the fire in the middle and leave one bigger fire there. The fires behind each of the outer two slide one square in after them, and new fires ignite at the far ends. Water bombs don't move, and they stop the slide.
 - **Merge:** two fires of the same color side by side can merge. Swipe one into the other, or tap both. Their numbers add up where the second one was, and the fires behind the first slide in after it.
 - **Flare-up:** if the middle is the same color too, it is engulfed. All three numbers add together and the middle counts twice, so trap your biggest fire there.
 - **Snuffed out:** if the middle is another color, its number is lost. Watch out for big ones.
 - **Quadfire:** four fires of one color in a square glow. Tap any of them and all four burn together there. Their numbers add up and the total doubles.
 - **Purple:** from move 25, new fires can be purple as well as red, green, blue and yellow, so matches get harder to find.
-- **Firewall:** from move 15, walls rise with a countdown of 8 moves. Each one comes a move sooner than the last, down to one every 6 moves, and more than one can be up at once. Match any two fires over it to burn it down. If the countdown runs out, it turns to stone and that square is gone for good. Walls never rise in corners or anywhere they could not be burned, and the first one of a run always rises away from the edge. Stone is what usually ends a run.
+- **Water bomb:** from move 15, colored water bombs appear with a countdown of 8 moves. Defuse one by swiping a fire of its color into it, or by matching any two fires over it. If the countdown runs out, it goes off, puts out every fire and ends the run. Each bomb comes a move sooner than the last, down to one every 6 moves, and more than one can be up at once. Bombs never appear in corners or anywhere two fires could not close in on them, and the first one of a run always appears away from the edge.
 - **Score:** every match adds the fire it makes to your score, and a Quadfire adds its total. A big fire scores again each time it burns, so keeping it alive pays off.
-- Play as long as you can. The run ends when there are no matches, merges or Quadfires left, and shows your score and your biggest fire, each with its best.
+- Play as long as you can. The run ends when a water bomb goes off, or when there are no matches, merges or Quadfires left, and shows your score and your biggest fire, each with its best.
 - Pause for a few seconds and two fires you can match are ringed. Turn hints off in the menu if you'd rather find them yourself.
 - Fires change as they grow, with new looks at 4, 16, 64, 256 and 1024.
 - The first visit starts with a four-move lesson. Replay it any time from the menu: How to play, then Practice. Your run is kept.
