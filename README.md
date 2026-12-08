@@ -7,7 +7,7 @@ FlareUp is a fire-matching puzzle game where you close in from both sides on wha
 ## How to play
 
 - Find two fires of the same color with one square between them. Swipe one toward the other, or tap both.
-- They close in on the fire in the middle and leave one bigger fire there. The fires behind each of the outer two slide one square in after them, and new fires ignite at the far ends. Water bombs don't move, and they stop the slide.
+- They close in on the fire in the middle and leave one bigger fire there. The fires behind each of the outer two slide one square in after them, and new fires ignite at the far ends. Water bombs in the way get dragged along too, and bombs next to a merge get knocked about.
 - **Merge:** two fires of the same color side by side can merge. Swipe one into the other, or tap both. Their numbers add up where the second one was, and the fires behind the first slide in after it.
 - **Flare-up:** if the middle is the same color too, it is engulfed. All three numbers add together and the middle counts twice, so trap your biggest fire there.
 - **Snuffed out:** if the middle is another color, its number is lost. Watch out for big ones.

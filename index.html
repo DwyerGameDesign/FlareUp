@@ -355,7 +355,7 @@
             : engulfResult(board, move);
 
         // After a match, the fires behind each outer fire slide one square toward the middle, dragged in
-        // behind it. Water bombs stay put and stop the slide. Returns the slides as [from, to] pairs,
+        // behind it, water bombs too. Returns the slides as [from, to] pairs,
         // nearest first, and the square left empty at the far end of each side (the a side first).
         // A merge moves a into b, so only the fires behind a slide.
         function pullPlan(board, { a, mid, b, adj }) {
@@ -364,7 +364,7 @@
                 const step = near - centre; // one square further from the middle
                 const across = Math.abs(step) === 1;
                 let to = near;
-                for (let from = to + step; from >= 0 && from < SIZE * SIZE && isFire(board[from])
+                for (let from = to + step; from >= 0 && from < SIZE * SIZE
                     && (!across || Math.floor(from / SIZE) === Math.floor(to / SIZE)); from += step) {
                     slides.push([from, to]);
                     to = from;
@@ -841,6 +841,9 @@
                 board[mid] = merged;
                 for (const [from, to] of slides) board[to] = board[from];
                 for (const [tile] of dragged) tile.ox = tile.oy = 0;
+                // A dragged bomb lands with a slosh, and bombs next to the merge get knocked
+                for (const [tile] of dragged) if (isBomb(tile)) tile.squash = 1, tween(380, p => { tile.squash = 1 - p; });
+                knockBombs(mid, dragged.map(([tile]) => tile));
                 const spawn = lesson >= 0 && LESSON[lesson].spawn;
                 empty.forEach((n, k) => {
                     board[n] = spawn ? { color: spawn[k], value: 1 } : newTile(turns);
@@ -895,6 +898,7 @@
                     board[n] = newTile(turns);
                     ignite(board[n], 120);
                 }
+                knockBombs(into);
                 tween(380, p => { merged.scale = 1 + Math.sin(p * Math.PI) * .35; });
                 burst(into, color, 50 + stageOf(value) * 8);
                 glint(into, color);
@@ -908,6 +912,20 @@
                 updateUI();
             });
             updateUI();
+        }
+
+        // Water bombs around square `at` (except `skip`) are knocked away from it and rock back into place
+        function knockBombs(at, skip = []) {
+            const ax = at % SIZE, ay = Math.floor(at / SIZE);
+            board.forEach((tile, i) => {
+                const dx = i % SIZE - ax, dy = Math.floor(i / SIZE) - ay;
+                if (!isBomb(tile) || skip.includes(tile) || i === at || Math.abs(dx) > 1 || Math.abs(dy) > 1) return;
+                const len = Math.hypot(dx, dy), push = .14 / len;
+                tween(420, p => {
+                    const k = Math.sin(p * Math.PI * 2.5) * (1 - p);
+                    tile.ox = dx / len * push * k; tile.oy = dy / len * push * k;
+                }, () => { tile.ox = tile.oy = 0; });
+            });
         }
 
         // `grown` is the square whose fire grew most this move.
@@ -1416,10 +1434,26 @@
 
         // A water bomb: a round bomb full of water in its color on a dark square, edged brighter as the countdown runs low
         // `falling` draws only a bomb still dropping in, over the fires it passes
-        function drawBomb(tile, i, time, falling) {
-            const x = (i % SIZE) * cell, y = Math.floor(i / SIZE) * cell, s = Math.max(0, tile.scale);
+        // A bomb being dragged or knocked (`ox`/`oy`) leaves a plain square behind and is drawn later, with `moving`, over the fires
+        const isMoving = tile => !!(tile.ox || tile.oy);
+        function drawBomb(tile, i, time, falling, moving) {
+            const s = Math.max(0, tile.scale);
             const drop = tile.drop === undefined ? 1 : tile.drop;
             if (falling && drop >= 1) return;
+            if (!falling && !moving && isMoving(tile)) {
+                roundedRect(i, 2.5);
+                ctx.fillStyle = '#2a1a47';
+                ctx.fill();
+                return;
+            }
+            if (moving === true) {
+                ctx.save();
+                ctx.translate(tile.ox * cell, tile.oy * cell);
+                drawBomb(tile, i, time, false, 'shifted');
+                ctx.restore();
+                return;
+            }
+            const x = (i % SIZE) * cell, y = Math.floor(i / SIZE) * cell;
             // The closer it is to going off, the faster and redder the square pulses
             const u = drench ? 0 : urge(tile.timer), still = reduceMotion.matches;
             const beat = still ? (u >= .6 ? 1 : 0) : .5 + Math.sin(time * (4 + u * 16)) * .5;
@@ -1591,6 +1625,7 @@
             const flameTime = reduceMotion.matches ? 3 : time, mood = moods();
             for (const glowOnly of [true, false]) board.forEach((tile, i) => drawFlame(tile, i, flameTime, glowOnly, mood[i]));
             board.forEach((tile, i) => { if (isBomb(tile) && tile.drop < 1) drawBomb(tile, i, time, true); });
+            board.forEach((tile, i) => { if (isBomb(tile) && isMoving(tile) && !(tile.drop < 1)) drawBomb(tile, i, time, false, true); });
 
             for (const w of waves) {
                 if (w.age < 0) continue;
@@ -1741,7 +1776,7 @@
                 if (bomb && (tile.drop < 1 || tile.flash)) return;
                 if (bomb) {
                     // The moves left, in a badge on the drop that turns red near the end, and the color's shape in the corner
-                    const px = (i % SIZE + .5) * cell, py = (Math.floor(i / SIZE) + .62) * cell, r = cell * .125 * tile.scale;
+                    const px = (i % SIZE + .5 + (tile.ox || 0)) * cell, py = (Math.floor(i / SIZE) + .62 + (tile.oy || 0)) * cell, r = cell * .125 * tile.scale;
                     ctx.beginPath();
                     ctx.arc(px, py, r, 0, Math.PI * 2);
                     ctx.fillStyle = tile.timer <= 3 ? '#ff3e5e' : INK;
@@ -1751,11 +1786,11 @@
                     ctx.stroke();
                     label(tile.timer, px, py, cell * .2 * tile.scale);
                     // What it takes to defuse it, across the top of the square
-                    label(needOf(tile) + '+', (i % SIZE + .44) * cell, (Math.floor(i / SIZE) + .16) * cell, cell * .2 * tile.scale, GAIN);
+                    label(needOf(tile) + '+', (i % SIZE + .44 + (tile.ox || 0)) * cell, (Math.floor(i / SIZE) + .16 + (tile.oy || 0)) * cell, cell * .2 * tile.scale, GAIN);
                 }
                 if (!bomb) label(tile.value, x, y, cell * Math.min(.26 + stageOf(tile.value) * .045, 1.2 / digits) * tile.scale);
                 ctx.save();
-                ctx.translate(bomb ? (i % SIZE + .08) * cell : x - cell * .42, (Math.floor(i / SIZE) + .08 + (tile.oy || 0)) * cell);
+                ctx.translate(bomb ? (i % SIZE + .08 + (tile.ox || 0)) * cell : x - cell * .42, (Math.floor(i / SIZE) + .08 + (tile.oy || 0)) * cell);
                 ctx.scale(cell * .013, cell * .013);
                 ctx.fillStyle = `rgb(${HOT[tile.color]})`;
                 ctx.lineWidth = 4;
