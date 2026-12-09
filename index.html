@@ -302,7 +302,7 @@
 
         // Difficulty lives here. A run lasts until there is no match and no Quadfire.
         const START_MATCHES = 8;  // a new board has at least this many matches open
-        const QUAD_MULT = 2;      // a Quadfire's total is multiplied by this
+        const QUAD_MULT = 2;      // a Quadfire's total is multiplied by this for every four fires in it
         const FIRST_BOMB = 15;    // move when the first water bomb appears
         const BOMB_GAP = 15;      // moves from one water bomb appearing to the next, at first
         const BOMB_GAP_MIN = 6;   // each bomb brings the next one a move sooner, down to this
@@ -416,18 +416,29 @@
             return spots.filter(i => board[i].value === low);
         }
 
-        // Every 2x2 block of one color, as its four board indexes.
+        // Every Quadfire on the board, as the sorted board indexes of its fires. A Quadfire is a 2x2 block
+        // of one color; blocks that share a fire join into one Megafire holding all their fires.
         function findQuads(board) {
-            const quads = [];
+            const groups = [];
             for (let i = 0; i + SIZE < SIZE * SIZE; i++) {
                 if (i % SIZE === SIZE - 1) continue;
                 const quad = [i, i + 1, i + SIZE, i + SIZE + 1];
-                if (quad.every(n => isFire(board[n]) && board[n].color === board[i].color)) quads.push(quad);
+                if (!quad.every(n => isFire(board[n]) && board[n].color === board[i].color)) continue;
+                // Join this block with every group it shares a fire with
+                const cells = new Set(quad);
+                for (let g = groups.length - 1; g >= 0; g--) {
+                    if (!quad.some(n => groups[g].has(n))) continue;
+                    for (const n of groups[g]) cells.add(n);
+                    groups.splice(g, 1);
+                }
+                groups.push(cells);
             }
-            return quads;
+            return groups.map(cells => [...cells].sort((a, b) => a - b));
         }
-        // A Quadfire burns all four together: their numbers add up and the total doubles.
-        const quadValue = (board, quad) => quad.reduce((sum, n) => sum + board[n].value, 0) * QUAD_MULT;
+        // A Quadfire burns all its fires together: their numbers add up and the total is multiplied by
+        // QUAD_MULT for every four fires, rounded down: x2 for 4, x3 for 6 or 7, x4 for 8.
+        const quadMult = quad => Math.floor(quad.length * QUAD_MULT / 4);
+        const quadValue = (board, quad) => quad.reduce((sum, n) => sum + board[n].value, 0) * quadMult(quad);
 
         const isOver = board => wentOff(board) >= 0 || (!findMoves(board).length && !findMerges(board).length && !findQuads(board).length);
 
@@ -501,9 +512,8 @@
         const openMoves = () => lesson >= 0 ? (LESSON[lesson] ? [LESSON[lesson].move] : []) : [...findMoves(board), ...findMerges(board)];
 
         const openQuads = () => lesson >= 0 ? [] : findQuads(board);
-        // The biggest quad holding every fire given, or undefined.
-        const quadWith = (...fires) => openQuads().filter(q => fires.every(n => q.includes(n)))
-            .sort((x, y) => quadValue(board, y) - quadValue(board, x))[0];
+        // The Quadfire or Megafire holding every fire given, or undefined.
+        const quadWith = (...fires) => openQuads().find(q => fires.every(n => q.includes(n)));
         const QUAD_STUCK = 'No matches left, but you have a Quadfire! Tap the glowing square.';
 
         function updateUI() {
@@ -629,17 +639,34 @@
             }, 1400);
         }
 
-        // Explains Quadfire once, the first time four fires of one color make a square.
+        // Explains Quadfire once, the first time four fires of one color make a square, and Megafire once,
+        // the first time squares of one color overlap.
         function introduceQuad(thisRun) {
-            if (store.get('seen.quad', 0)) return;
+            if (store.get('seen.quad', 0) && store.get('seen.mega', 0)) return;
             setTimeout(() => {
-                const quad = openQuads()[0];
-                if (run !== thisRun || busy || $('dialog').open || !quad || store.get('seen.quad', 0)) return;
-                store.set('seen.quad', 1);
-                press = null;
-                showDialog('New move: Quadfire', `<p>Four ${COLORS[board[quad[0]].color]} fires make a square. Tap any fire in it and all four burn together there.</p>
-                    <p>Their numbers add up and the total doubles. This square would make <b>${quadValue(board, quad)}</b>. New fires ignite in the other three squares.</p>`,
-                    [['ok', 'Got it']], () => say('Tap the fire in the glowing square where all four should burn together.'));
+                if (run !== thisRun || busy || $('dialog').open) return;
+                const quads = openQuads(), seenQuad = store.get('seen.quad', 0);
+                const quad = seenQuad ? quads.find(q => q.length > 4) : quads.find(q => q.length === 4);
+                if (quad) {
+                    store.set(seenQuad ? 'seen.mega' : 'seen.quad', 1);
+                    press = null;
+                    const color = COLORS[board[quad[0]].color];
+                    if (seenQuad) showDialog('New move: Megafire', `<p>Squares of ${color} fires that overlap join into one Megafire. Tap any fire in it and all ${quad.length} burn together there.</p>
+                        <p>Their numbers add up and the total is multiplied by 2 for every four fires: x3 for six, x4 for eight. This one would make <b>${quadValue(board, quad)}</b>.</p>`,
+                        [['ok', 'Got it']], () => say('Tap the fire in the glowing shape where they should all burn together.'));
+                    else showDialog('New move: Quadfire', `<p>Four ${color} fires make a square. Tap any fire in it and all four burn together there.</p>
+                        <p>Their numbers add up and the total doubles. This square would make <b>${quadValue(board, quad)}</b>. New fires ignite in the other three squares.</p>`,
+                        [['ok', 'Got it']], () => say('Tap the fire in the glowing square where all four should burn together.'));
+                } else if (!seenQuad && quads.length) {
+                    // The first square seen is already part of a Megafire: explain both at once
+                    const mega = quads[0];
+                    store.set('seen.quad', 1);
+                    store.set('seen.mega', 1);
+                    press = null;
+                    showDialog('New move: Megafire', `<p>Four fires of one color in a square make a Quadfire. Here squares of ${COLORS[board[mega[0]].color]} fires overlap, so they join into one Megafire. Tap any fire in it and all ${mega.length} burn together there.</p>
+                        <p>Their numbers add up and the total is multiplied by 2 for every four fires: x2 for four, x3 for six, x4 for eight. This one would make <b>${quadValue(board, mega)}</b>.</p>`,
+                        [['ok', 'Got it']], () => say('Tap the fire in the glowing shape where they should all burn together.'));
+                }
             }, 800);
         }
 
@@ -899,9 +926,9 @@
             updateUI();
         }
 
-        // Burns the four fires of `quad` into one at `into`.
+        // Burns the fires of `quad` (four, or more in a Megafire) into one at `into`.
         function quadfire(quad, into) {
-            const value = quadValue(board, quad), color = board[into].color, thisRun = run;
+            const value = quadValue(board, quad), color = board[into].color, thisRun = run, mega = quad.length > 4;
             const tiles = quad.map(n => board[n]);
             const tx = into % SIZE, ty = Math.floor(into / SIZE);
             busy = true;
@@ -928,13 +955,14 @@
                 }
                 knockBombs(into);
                 tween(380, p => { merged.scale = 1 + Math.sin(p * Math.PI) * .35; });
-                burst(into, color, 50 + stageOf(value) * 8);
+                burst(into, color, 50 + stageOf(value) * 8 + (quad.length - 4) * 10);
                 glint(into, color);
-                flameRing(into, color, 1.7);
+                flameRing(into, color, 1.7 + (quad.length - 4) * .25);
                 countCombo(true, color);
-                floaters.push({ i: into, text: '+' + value, size: .42, age: 0 });
-                buzz([20, 40, 20, 40, 40]);
-                say(`Quadfire! Four ${COLORS[color]} fires burned together into ${value}.`);
+                floaters.push({ i: into, text: '+' + value, size: mega ? .5 : .42, age: 0 });
+                buzz(mega ? [20, 40, 20, 40, 20, 40, 60] : [20, 40, 20, 40, 40]);
+                say(mega ? `Megafire! ${quad.length} ${COLORS[color]} fires burned together into ${value}.`
+                    : `Quadfire! Four ${COLORS[color]} fires burned together into ${value}.`);
                 busy = false;
                 finishMove(thisRun, into);
                 updateUI();
@@ -1160,6 +1188,7 @@
                 <p><b>Merge:</b> two fires of the same color side by side can merge. Swipe one into the other, or tap both. Their numbers add up where the second one was, and the fires behind the first slide in after it.</p>
                 <p><b>Flare-up:</b> if the middle is the same color too, its number counts twice, so trap your biggest fire there.</p>
                 <p><b>Quadfire:</b> four fires of one color in a square glow. Tap any of them and all four burn together there. Their numbers add up and the total doubles.</p>
+                <p><b>Megafire:</b> squares of one color that overlap join into one glowing shape. Tap any fire in it and they all burn together there. The total is multiplied by 2 for every four fires: x3 for six, x4 for eight.</p>
                 <p><b>Purple:</b> from move ${FIFTH_COLOR}, new fires can be purple too, so matches get harder to find.</p>
                 <p><b>Water bomb:</b> every so often a colored water bomb appears with a countdown. The number on top is what it takes to defuse it: swipe a fire of its color at least that big into it, or match two fires over it that add up to at least that much. Later bombs need bigger fires. If the countdown runs out, it goes off, puts out every fire and ends the run. Bombs come more and more often, and more than one can be up at once.</p>
                 <p><b>Score:</b> every match adds the fire it makes to your score, and a Quadfire adds its total. A big fire scores again each time it burns, so keep it alive.</p>
@@ -1513,6 +1542,50 @@
             ctx.arcTo(x, y + s, x, y, r);
             ctx.arcTo(x, y, x + s, y, r);
             ctx.closePath();
+        }
+        // A path around the outside of a set of squares (a Megafire's shape), inset and with rounded corners.
+        function outlineCells(cells, inset) {
+            const has = new Set(cells), at = (x, y) => x >= 0 && x < SIZE && y >= 0 && y < SIZE && has.has(y * SIZE + x);
+            // Every edge with the set on one side only, running clockwise: the set lies to its right
+            const edges = new Map(); // start corner -> edges leaving it
+            const add = (x0, y0, x1, y1) => {
+                const key = x0 + ',' + y0;
+                if (!edges.has(key)) edges.set(key, []);
+                edges.get(key).push({ x0, y0, x1, y1 });
+            };
+            for (const i of cells) {
+                const x = i % SIZE, y = Math.floor(i / SIZE);
+                if (!at(x, y - 1)) add(x, y, x + 1, y);
+                if (!at(x + 1, y)) add(x + 1, y, x + 1, y + 1);
+                if (!at(x, y + 1)) add(x + 1, y + 1, x, y + 1);
+                if (!at(x - 1, y)) add(x, y + 1, x, y);
+            }
+            ctx.beginPath();
+            for (const start of edges.values()) {
+                while (start.length) {
+                    // Follow edges from one corner until the loop closes, keeping only the corners where it turns
+                    const loop = [];
+                    let e = start.pop();
+                    while (e) {
+                        loop.push(e);
+                        const next = edges.get(e.x1 + ',' + e.y1);
+                        e = next && next.pop();
+                    }
+                    const corners = [];
+                    loop.forEach((e, k) => {
+                        const p = loop[(k + loop.length - 1) % loop.length];
+                        const dx = e.x1 - e.x0, dy = e.y1 - e.y0, pdx = p.x1 - p.x0, pdy = p.y1 - p.y0;
+                        if (dx === pdx && dy === pdy) return;
+                        // Move the corner inward, off both edges that meet there
+                        corners.push([(e.x0 * cell + (-dy - pdy) * inset), (e.y0 * cell + (dx + pdx) * inset)]);
+                    });
+                    const r = cell * .22, n = corners.length;
+                    const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+                    ctx.moveTo(...mid(corners[n - 1], corners[0]));
+                    corners.forEach((c, k) => ctx.arcTo(c[0], c[1], ...mid(c, corners[(k + 1) % n]), r));
+                    ctx.closePath();
+                }
+            }
         }
         // A bomb's square: dark, edged in its color, throbbing red near the end; and a target while it drops in
         function drawBombSquare(tile, i, time, drop, u, urgent) {
@@ -1952,14 +2025,16 @@
             // Every Quadfire on the board gets a glowing square around it, with what it would make
             if (!busy) {
                 for (const quad of openQuads()) {
-                    roundedRect(quad[0], 1, 2);
+                    if (quad.length === 4) roundedRect(quad[0], 1, 2);
+                    else outlineCells(quad, 1);
                     ctx.strokeStyle = `rgba(255,120,30,${pulse * .7})`;
                     ctx.lineWidth = 9;
                     ctx.stroke();
                     ctx.strokeStyle = `rgba(255,236,180,${pulse})`;
                     ctx.lineWidth = 3;
                     ctx.stroke();
-                    tag(quad[1], '=' + quadValue(board, quad), GAIN);
+                    // On the rightmost fire of the top row
+                    tag(quad.filter(n => Math.floor(n / SIZE) === Math.floor(quad[0] / SIZE)).pop(), '=' + quadValue(board, quad), GAIN);
                 }
             }
 
