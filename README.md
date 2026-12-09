@@ -21,6 +21,21 @@ FlareUp is a fire-matching puzzle game where you close in from both sides on wha
 - The first visit starts with a four-move lesson. Replay it any time from the menu: How to play, then Practice. Your run is kept.
 - Your run is saved after every move, so you can close the page and pick it up later.
 
+## Leaderboard
+
+When a run ends, players can enter a name and submit their score, and see the top 10 scores. The menu has a Leaderboard button too. Scores are kept in a Google Sheet through a small Google Apps Script web app.
+
+To set it up:
+
+1. Make a Google Sheet. Name its first tab `Scores` (the script adds it if it's missing).
+2. In the sheet, open Extensions, then Apps Script. Replace the code with [`leaderboard/Code.gs`](leaderboard/Code.gs) and save.
+3. Click Deploy, then New deployment. Pick the type **Web app**, set Execute as **Me** and Who has access **Anyone**, then Deploy and allow access.
+4. Copy the Web app URL (it ends in `/exec`) into `LEADERBOARD_URL` near the top of the script in `index.html`.
+
+After changing the script later, use Deploy, then Manage deployments, edit the deployment and pick a new version, so the URL stays the same. With `LEADERBOARD_URL` empty, the leaderboard is hidden.
+
+Scores are sent from the player's browser, so someone determined could send a fake one. Delete bad rows in the sheet.
+
 ## Running it locally
 
 Open `index.html` in a browser. There is nothing to install or build.

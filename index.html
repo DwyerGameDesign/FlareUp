@@ -108,6 +108,25 @@
         .result b { display: block; color: #ffd83d; font-size: 30px; font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; }
         .result small { display: block; margin-top: 2px; color: var(--text); font-size: 12px; font-weight: 700; }
 
+        /* The leaderboard, at the end of a run and from the menu */
+        .lb-wrap { margin-top: 16px; }
+        .lb-wrap h3 { margin: 0 0 8px; font-size: 18px; font-weight: 900; color: #ffc938; }
+        .lb-form { display: flex; gap: 8px; margin-bottom: 10px; }
+        #dlg-body .lb-form .btn { width: auto; flex: none; font-size: 15px; }
+        .lb-form input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 12px; background: var(--panel); color: var(--text); font: inherit; font-size: 16px; font-weight: 700; }
+        .lb-form input:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
+        .lb { color: var(--muted); font-size: 13px; font-weight: 700; }
+        .lb ol { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+        .lb li { display: grid; grid-template-columns: 1.8em 1fr 4.6em 3.4em; gap: 6px; align-items: center; padding: 6px 10px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); color: var(--text); text-align: left; }
+        .lb li.head { padding-block: 0; border-color: transparent; background: none; color: var(--muted); font-size: 11px; }
+        .lb li.mine { border-color: #ffd83d; box-shadow: inset 0 0 0 1px #ffd83d; }
+        .lb .rank { color: var(--muted); }
+        .lb .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .lb .pts, .lb .peak { text-align: right; font-variant-numeric: tabular-nums; }
+        .lb .pts { color: #ffd83d; font-weight: 900; }
+        .lb li.head .pts { color: var(--muted); font-weight: 700; }
+        .lb-note { margin: 0 0 8px; color: var(--text); font-weight: 800; }
+
         .stage { grid-area: board; display: grid; place-items: center; min-width: 0; min-height: 0; }
         .board { position: relative; touch-action: none; }
         .board::before {
@@ -437,6 +456,9 @@
         let best = store.get('best.score', 0), bestFire = store.get('best.endless', 0);
         let newBest = false, newBestFire = false;
         const GAME_URL = 'https://dwyergamedesign.github.io/FlareUp/';
+        // The Google Apps Script web app behind the leaderboard (see leaderboard/Code.gs). Empty turns it off.
+        const LEADERBOARD_URL = 'https://script.google.com/macros/s/AKfycbxMfLYlN31RwsUIzOjvbtM0QhQp-odILj2X6n4BOXgqUhL8a0Rfz1RET-LnJZHAjGGI/exec';
+        let posted = false; // whether this run's score has gone to the leaderboard
         let selected = -1;
         let hinted = null;
         let idle = 0; // time since the player last did anything, in ms
@@ -514,7 +536,7 @@
 
         /* ---------- Game flow ---------- */
         // The run is saved after every move, so closing the page doesn't lose it.
-        const runState = () => ({ board: board.map(({ kind, color, value, timer, need }) => ({ kind, color, value, timer, need })), peak, turns, score, nextBomb, bombsRisen, newBest, newBestFire });
+        const runState = () => ({ board: board.map(({ kind, color, value, timer, need }) => ({ kind, color, value, timer, need })), peak, turns, score, nextBomb, bombsRisen, newBest, newBestFire, posted });
         const saveRun = () => store.set('run', JSON.stringify(runState()));
 
         // The saved run, or null if there isn't a usable one.
@@ -561,6 +583,7 @@
             const scored = saved && Number.isInteger(saved.score);
             newBest = scored ? saved.newBest === true : false;
             newBestFire = saved ? (scored ? saved.newBestFire : saved.newBest) === true : false;
+            posted = saved ? saved.posted === true : false;
             selected = -1;
             hinted = null;
             busy = false;
@@ -985,10 +1008,96 @@
                     <div><b>${score}</b>Score<small>${newBest ? 'New best!' : `Best ${best}`}</small></div>
                     <div><b>${peak}</b>Biggest fire<small>${newBestFire ? 'New best!' : `Best ${bestFire}`}</small></div>
                 </div>
-                <button type="button" class="btn" id="share-btn">Share</button>`,
+                <button type="button" class="btn" id="share-btn">Share</button>
+                ${LEADERBOARD_URL && lesson < 0 ? `<div class="lb-wrap"><h3>Leaderboard</h3>
+                    ${posted || !score ? '' : `<div class="lb-form" id="lb-form">
+                        <input id="lb-name" maxlength="12" placeholder="Your name" autocomplete="nickname" enterkeyhint="send" aria-label="Your name">
+                        <button type="button" class="btn" id="lb-send">Submit</button></div>`}
+                    <div class="lb" id="lb" aria-live="polite"></div></div>` : ''}`,
                 [['again', 'Play again']], () => startRun());
             $('dialog').classList.toggle('soaked', soaked);
             $('share-btn').addEventListener('click', shareRun);
+            if (!LEADERBOARD_URL || lesson >= 0) return;
+            if ($('lb-form')) {
+                $('lb-name').value = store.getJSON('player.name') || '';
+                $('lb-send').addEventListener('click', sendScore);
+                $('lb-name').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); sendScore(); } });
+            }
+            loadBoard($('lb'));
+        }
+
+        /* ---------- Leaderboard ---------- */
+        // Talks to the Apps Script web app. Plain text avoids a CORS preflight, which Apps Script can't answer.
+        async function leaderboardCall(body) {
+            const response = await fetch(LEADERBOARD_URL, body
+                ? { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) } : {});
+            const data = await response.json();
+            if (!response.ok || data.error || !Array.isArray(data.top)) throw new Error(data.error || 'Bad reply');
+            return data;
+        }
+
+        let boardAsk = 0; // only the latest request may fill the list
+        async function loadBoard(el) {
+            const ask = ++boardAsk;
+            el.textContent = 'Loading…';
+            try {
+                const { top } = await leaderboardCall();
+                if (ask === boardAsk) showBoard(el, top, -1);
+            } catch {
+                if (ask === boardAsk) el.textContent = 'Leaderboard unavailable right now.';
+            }
+        }
+
+        // Fills el with the top scores. Row `mine` (0-based) is highlighted.
+        function showBoard(el, top, mine) {
+            el.replaceChildren();
+            if (!top.length) { el.textContent = 'No scores yet. Be the first!'; return; }
+            const list = document.createElement('ol');
+            const row = (cells, className) => {
+                const li = document.createElement('li');
+                if (className) li.className = className;
+                cells.forEach(([text, cls]) => {
+                    const span = document.createElement('span');
+                    span.className = cls;
+                    span.textContent = text;
+                    li.append(span);
+                });
+                list.append(li);
+            };
+            row([['#', 'rank'], ['Name', 'name'], ['Score', 'pts'], ['Fire', 'peak']], 'head');
+            top.forEach(({ name, score, peak }, i) => row([[i + 1, 'rank'], [name, 'name'], [score, 'pts'], [peak, 'peak']], i === mine ? 'mine' : ''));
+            el.append(list);
+        }
+
+        async function sendScore() {
+            const form = $('lb-form'), input = $('lb-name'), button = $('lb-send'), el = $('lb');
+            if (posted || !form) return;
+            const name = input.value.trim();
+            if (!name) { input.focus(); input.placeholder = 'Type a name first'; return; }
+            store.set('player.name', JSON.stringify(name));
+            posted = true; // set before sending, so a second tap can't send it twice
+            saveRun();
+            button.disabled = input.disabled = true;
+            button.textContent = 'Sending…';
+            try {
+                const { top, rank } = await leaderboardCall({ name, score, peak, moves: turns });
+                ++boardAsk; // a slower first load mustn't replace this
+                const note = document.createElement('p');
+                note.className = 'lb-note';
+                note.textContent = rank === 1 ? 'You are #1!' : `You placed #${rank}.`;
+                form.replaceWith(note);
+                showBoard(el, top, rank - 1);
+            } catch {
+                posted = false;
+                saveRun();
+                button.disabled = input.disabled = false;
+                button.textContent = 'Try again';
+            }
+        }
+
+        function showLeaderboard() {
+            showDialog('Leaderboard', '<div class="lb" id="lb" aria-live="polite"></div>', [['ok', 'Back']], showMenu);
+            loadBoard($('lb'));
         }
 
         // Opens the phone's share sheet, or copies the text where there isn't one.
@@ -1006,11 +1115,12 @@
 
         function showMenu() {
             const canBuzz = navigator.vibrate && matchMedia('(any-pointer: coarse)').matches;
-            const buttons = [['help', 'How to play'], ['restart', 'Restart'], ['ok', 'Resume']];
+            const buttons = [['help', 'How to play'], ...(LEADERBOARD_URL ? [['board', 'Leaderboard']] : []), ['restart', 'Restart'], ['ok', 'Resume']];
             showDialog('Menu', `<div class="toggles"><button type="button" class="btn" id="hints-btn"></button>
                 ${canBuzz ? '<button type="button" class="btn" id="buzz-btn"></button>' : ''}</div>`,
                 lesson >= 0 ? buttons.filter(([value]) => value !== 'restart') : buttons, choice => {
                     if (choice === 'help') showHelp();
+                    if (choice === 'board') showLeaderboard();
                     if (choice === 'restart') askRestart();
                 });
             const label = () => {
