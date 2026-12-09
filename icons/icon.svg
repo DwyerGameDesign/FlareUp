@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#150d2b"/>
+      <stop offset=".45" stop-color="#23133f"/>
+      <stop offset="1" stop-color="#43203f"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="256" cy="330" r="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff7e32" stop-opacity=".75"/>
+      <stop offset=".55" stop-color="#ff5a2a" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#ff5a2a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="red" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff6a4a"/>
+      <stop offset="1" stop-color="#e8243a"/>
+    </linearGradient>
+    <linearGradient id="orange" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffb030"/>
+      <stop offset="1" stop-color="#ff7a1a"/>
+    </linearGradient>
+    <linearGradient id="yellow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe24a"/>
+      <stop offset="1" stop-color="#fffbe0"/>
+    </linearGradient>
+    <path id="flame" d="M256 84 C 304 140, 378 196, 378 292 C 378 362, 324 414, 256 414 C 188 414, 134 362, 134 292 C 134 238, 164 200, 194 172 C 194 210, 206 234, 226 246 C 218 186, 232 132, 256 84 Z"/>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <g fill="#fff6e0">
+    <circle cx="70" cy="70" r="3" opacity=".7"/>
+    <circle cx="430" cy="58" r="2.5" opacity=".6"/>
+    <circle cx="452" cy="150" r="2" opacity=".5"/>
+    <circle cx="52" cy="168" r="2" opacity=".5"/>
+    <circle cx="380" cy="100" r="1.8" opacity=".4"/>
+  </g>
+  <rect width="512" height="512" fill="url(#glow)"/>
+  <path fill="#2c1738" d="M0 400 Q90 340 200 392 T400 380 T512 372 V512 H0Z"/>
+  <path fill="#1d0e2c" d="M0 450 Q150 400 290 445 T512 430 V512 H0Z"/>
+  <use href="#flame" fill="url(#red)" stroke="#7a0f2e" stroke-width="12" stroke-linejoin="round"/>
+  <use href="#flame" fill="url(#orange)" transform="translate(256 414) scale(.76) translate(-256 -414)"/>
+  <use href="#flame" fill="url(#yellow)" transform="translate(256 414) scale(.52) translate(-256 -414)"/>
+  <g fill="#2a0d4d">
+    <ellipse cx="228" cy="330" rx="11" ry="15"/>
+    <ellipse cx="284" cy="330" rx="11" ry="15"/>
+  </g>
+  <g fill="#fff">
+    <circle cx="232" cy="324" r="4"/>
+    <circle cx="288" cy="324" r="4"/>
+  </g>
+  <path d="M240 360 Q256 374 272 360" fill="none" stroke="#2a0d4d" stroke-width="7" stroke-linecap="round"/>
+  <g fill="#ff8a6a" opacity=".55">
+    <ellipse cx="208" cy="356" rx="10" ry="6"/>
+    <ellipse cx="304" cy="356" rx="10" ry="6"/>
+  </g>
+</svg>
