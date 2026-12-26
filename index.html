@@ -108,6 +108,23 @@
         .stats div + div { border-left: 1px solid var(--edge); }
         .stats b { display: block; color: var(--text); font-size: 20px; font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; }
         .stats #score { color: #ffd83d; }
+        /* The Daily run's goal, across the bottom of the strip */
+        .stats .goal { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 4px 0 0; padding: 5px 12px 1px; border-top: 1px solid var(--edge); color: var(--text); font-size: 13px; text-align: left; }
+        .stats .goal[hidden] { display: none; }
+        .stats .goal b { display: inline; flex: none; color: #ffd83d; font-size: 14px; }
+        .stats .goal.done b { color: #7dff9e; }
+        .stats .goal.missed { color: var(--muted); }
+        .stats .goal.missed b { color: var(--red); }
+        /* A dot on the menu button while today's Daily run is waiting */
+        #menu-btn { position: relative; }
+        #menu-btn.fresh::after { content: ""; position: absolute; top: 5px; right: 5px; width: 12px; height: 12px; border-radius: 50%; background: #ffd83d; box-shadow: 0 0 0 2px var(--ink); }
+        .goal-line { margin: 0 0 6px; font-weight: 800; }
+        .goal-line.done { color: #7dff9e; }
+        .goal-line.missed { color: var(--red); }
+        /* All time / today tabs on the leaderboard */
+        .lb-tabs { display: flex; gap: 8px; margin-bottom: 10px; }
+        #dlg-body .lb-tabs .btn { min-height: 40px; font-size: 15px; }
+        .lb-tabs .btn[aria-pressed="true"] { --c: #ffd83d; --d: #a87a10; color: #2a1000; }
         .result { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; text-align: center; color: var(--muted); font-size: 13px; }
         .result div { padding: 10px 4px; background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; }
         .result b { display: block; color: #ffd83d; font-size: 30px; font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; }
@@ -117,6 +134,7 @@
         .lb-wrap { margin-top: 16px; }
         .lb-wrap h3 { margin: 0 0 8px; font-size: 18px; font-weight: 900; color: #ffc938; }
         .lb-form { display: flex; gap: 8px; margin-bottom: 10px; }
+        .lb-form[hidden] { display: none; }
         #dlg-body .lb-form .btn { width: auto; flex: none; font-size: 15px; }
         .lb-form input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 12px; background: var(--panel); color: var(--text); font: inherit; font-size: 16px; font-weight: 700; }
         .lb-form input:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
@@ -270,8 +288,9 @@
         </header>
         <div class="stats">
             <div><b id="score">0</b>Score</div>
-            <div><b id="best">0</b>Best</div>
+            <div><b id="best">0</b><span id="best-label">Best</span></div>
             <div><b id="turns">0</b>Moves</div>
+            <p class="goal" id="goal" hidden><span id="goal-text"></span><b id="goal-got"></b></p>
         </div>
         <div class="stage" id="stage">
             <div class="board" id="board">
@@ -313,9 +332,51 @@
         const HINT_MS = 6000;     // how long to wait without input before ringing a match
         const FIFTH_COLOR = 25;   // move from which new fires can be the fifth color, so matches get scarcer
 
+        // Randomness for the board. In a Daily run `seed` is set, so the same day gives everyone the same
+        // starting board, and the same moves bring the same new fires and water bombs. Otherwise it is null.
+        let seed = null;
+        // mulberry32, a tiny seeded generator: returns the next number in [0, 1) and the next state
+        function mulberry(state) {
+            state = (state + 0x6D2B79F5) | 0;
+            let t = Math.imul(state ^ (state >>> 15), state | 1);
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+            return [((t ^ (t >>> 14)) >>> 0) / 4294967296, state];
+        }
+        function rng() {
+            if (seed === null) return Math.random();
+            const [n, next] = mulberry(seed);
+            seed = next;
+            return n;
+        }
+        const seeded = state => () => { const [n, next] = mulberry(state); state = next; return n; };
+        // FNV-1a, to turn a day like "2026-12-16" into a seed
+        const hashText = text => { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h | 0; };
+
         // How many colors new fires are drawn from after `turns` moves
         const colorsAt = turns => turns >= FIFTH_COLOR ? COLORS.length : COLORS.length - 1;
-        const newTile = (turns = 0) => ({ color: Math.floor(Math.random() * colorsAt(turns)), value: 1 });
+        const newTile = (turns = 0) => ({ color: Math.floor(rng() * colorsAt(turns)), value: 1 });
+
+        // The Daily run's goals. The day's seed picks one, and `pick` fills in its target `n` (and color).
+        // `value` is how far a run has got, from `s` (the run's stats plus score and peak). A goal with `by`
+        // only counts what is done within that many moves. Tune the targets here.
+        const GOALS = [
+            { id: 'color', pick: r => ({ color: Math.floor(r() * 4), n: r() < .5 ? 64 : 128 }), text: g => `Make a ${COLORS[g.color]} fire of ${g.n}`, value: (s, g) => s.colorPeak[g.color] },
+            { id: 'purple', pick: () => ({ n: 64 }), text: g => `Make a purple fire of ${g.n}`, value: s => s.colorPeak[4] },
+            { id: 'flare', pick: () => ({ n: 16 }), text: g => `Flare-up a fire of ${g.n} or more`, value: s => s.flareMid },
+            { id: 'mega', pick: () => ({ n: 6 }), text: g => `Set off a Megafire of ${g.n} fires`, value: s => s.quadSize },
+            { id: 'defuse', pick: () => ({ n: 10 }), text: g => `Defuse a water bomb that needs ${g.n}`, value: s => s.defused },
+            { id: 'sprint', pick: () => ({ n: 400, by: 30 }), text: g => `Score ${g.n} within ${g.by} moves`, value: s => s.score },
+            { id: 'rush', pick: () => ({ n: 256, by: 50 }), text: g => `Make a ${g.n} fire within ${g.by} moves`, value: s => s.peak }
+        ];
+        const goalDef = goal => GOALS.find(def => def.id === goal.id);
+        // The day's goal, from its own seed so it doesn't change the board
+        function dailyGoal(day) {
+            const r = seeded(hashText(day + '/goal'));
+            const def = GOALS[Math.floor(r() * GOALS.length)];
+            return { id: def.id, ...def.pick(r), got: 0, done: false };
+        }
+        // What a run has done, for the daily goal
+        const newStats = () => ({ colorPeak: [0, 0, 0, 0, 0], flareMid: 0, quadSize: 0, defused: 0 });
 
         // A square holds a fire or a water bomb ({ kind: 'bomb', color, timer, need }).
         const isFire = tile => !tile.kind;
@@ -475,6 +536,24 @@
         // The Google Apps Script web app behind the leaderboard (see leaderboard/Code.gs). Empty turns it off.
         const LEADERBOARD_URL = 'https://script.google.com/macros/s/AKfycbxMfLYlN31RwsUIzOjvbtM0QhQp-odILj2X6n4BOXgqUhL8a0Rfz1RET-LnJZHAjGGI/exec';
         let posted = false; // whether this run's score has gone to the leaderboard
+
+        // The Daily run: one board a day, the same for everyone, one try, with a goal
+        let mode = 'endless'; // or 'daily'
+        let day = '';         // the Daily run's date, as YYYY-MM-DD in the player's time zone
+        let goal = null;      // its goal, as from dailyGoal(), with how far the run got
+        let stats = newStats();
+        const DAILY_START = '2026-12-16'; // Daily #1
+        const dayOf = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+        const today = () => dayOf(new Date());
+        const dateOf = text => { const [y, m, d] = text.split('-').map(Number); return new Date(y, m - 1, d); };
+        const dayBefore = text => { const date = dateOf(text); date.setDate(date.getDate() - 1); return dayOf(date); };
+        const dayNumber = text => Math.round((dateOf(text) - dateOf(DAILY_START)) / 864e5) + 1;
+        // Days in a row with a Daily run played to the end. It still shows until a day is missed.
+        const dailyStreak = () => {
+            const last = store.getJSON('daily.last');
+            return last === today() || last === dayBefore(today()) ? store.get('daily.streak', 0) : 0;
+        };
+        const playedToday = () => store.getJSON('daily.last') === today();
         let selected = -1;
         let hinted = null;
         let idle = 0; // time since the player last did anything, in ms
@@ -518,8 +597,19 @@
 
         function updateUI() {
             $('score').textContent = score;
-            $('best').textContent = best;
+            const daily = mode === 'daily' && lesson < 0;
+            $('best').textContent = daily ? '#' + dayNumber(day) : best;
+            $('best-label').textContent = daily ? 'Daily' : 'Best';
             $('turns').textContent = turns;
+            $('goal').hidden = !daily;
+            if (daily) {
+                const missed = goalMissed();
+                $('goal').className = 'goal' + (goal.done ? ' done' : missed ? ' missed' : '');
+                const left = goal.by && !goal.done && !missed ? ` (${goal.by - turns} left)` : '';
+                $('goal-text').textContent = 'Goal: ' + goalDef(goal).text(goal) + left;
+                $('goal-got').textContent = goal.done ? '✓ Done' : missed ? '✗ Missed' : `${goal.got} / ${goal.n}`;
+            }
+            $('menu-btn').classList.toggle('fresh', mode === 'endless' && lesson < 0 && !playedToday());
             $('skip-btn').hidden = lesson < 0;
             $('msg').classList.toggle('lesson', lesson >= 0);
             cellEls.forEach((el, i) => {
@@ -551,12 +641,23 @@
 
         /* ---------- Game flow ---------- */
         // The run is saved after every move, so closing the page doesn't lose it.
-        const runState = () => ({ board: board.map(({ kind, color, value, timer, need }) => ({ kind, color, value, timer, need })), peak, turns, score, nextBomb, bombsRisen, newBest, newBestFire, posted });
-        const saveRun = () => store.set('run', JSON.stringify(runState()));
+        // A Daily run also keeps its day, where its randomness is up to, its stats and its goal.
+        const runState = () => ({ board: board.map(({ kind, color, value, timer, need }) => ({ kind, color, value, timer, need })), peak, turns, score, nextBomb, bombsRisen, newBest, newBestFire, posted,
+            ...(mode === 'daily' ? { day, seed, stats, goal } : {}) });
+        const runKey = () => mode === 'daily' ? 'daily.run' : 'run';
+        const saveRun = () => store.set(runKey(), JSON.stringify(runState()));
+
+        // Today's saved Daily run, or null if there isn't one
+        function loadDaily() {
+            const saved = loadRun('daily.run');
+            if (!saved || saved.day !== today() || !Number.isInteger(saved.seed) || !saved.goal || saved.goal.id !== goal.id) return null;
+            saved.stats = { ...newStats(), ...saved.stats };
+            return saved;
+        }
 
         // The saved run, or null if there isn't a usable one.
-        function loadRun() {
-            const saved = store.getJSON('run');
+        function loadRun(key = 'run') {
+            const saved = store.getJSON(key);
             const whole = (n, min) => Number.isInteger(n) && n >= min;
             const okColor = tile => whole(tile.color, 0) && tile.color < COLORS.length;
             const okTile = tile => tile && (tile.kind === 'stone' || (tile.kind === 'wall' && whole(tile.timer, 1))
@@ -576,7 +677,10 @@
         function startRun(saved) {
             lesson = -1;
             setBoard(saved);
-            say(turns ? 'Welcome back. Your run is right where you left it.' : 'Every match adds its new fire to your score. Keep big fires burning and matches open.');
+            if (mode === 'daily') say(turns ? 'Welcome back to today\'s Daily run.'
+                : `Daily #${dayNumber(day)}: everyone gets this board today, and you get one try. Goal: ${goalDef(goal).text(goal)}.`);
+            else if (!playedToday() && store.get('seen.endless', 0)) say(`${turns ? 'Welcome back.' : 'New board.'} Today's Daily run is ready in the menu.`);
+            else say(turns ? 'Welcome back. Your run is right where you left it.' : 'Every match adds its new fire to your score. Keep big fires burning and matches open.');
             saveRun();
             checkEnd(run);
             introduceQuad(run);
@@ -599,6 +703,8 @@
             newBest = scored ? saved.newBest === true : false;
             newBestFire = saved ? (scored ? saved.newBestFire : saved.newBest) === true : false;
             posted = saved ? saved.posted === true : false;
+            stats = saved && saved.stats ? saved.stats : newStats();
+            if (mode === 'daily' && saved && saved.goal) goal = saved.goal;
             selected = -1;
             hinted = null;
             busy = false;
@@ -613,8 +719,29 @@
             if (drench) board[boom].scale = 0;
         }
 
+        // Today's Daily run, resumed if it was started. Each run is saved after every move, so nothing is lost by switching.
+        function startDaily() {
+            mode = 'daily';
+            store.set('mode', JSON.stringify(mode)); // a reload comes back here
+            day = today();
+            goal = dailyGoal(day);
+            const saved = loadDaily();
+            seed = saved ? saved.seed : hashText(day);
+            startRun(saved);
+        }
+
+        function startEndless() {
+            mode = 'endless';
+            store.set('mode', JSON.stringify(mode));
+            seed = null;
+            goal = null;
+            startRun(loadRun());
+        }
+
         function startLesson() {
-            if (lesson < 0) paused = turns ? runState() : null;
+            // The lesson goes back to the endless run afterwards
+            if (mode === 'daily') { mode = 'endless'; seed = goal = null; paused = null; store.set('mode', JSON.stringify(mode)); }
+            else if (lesson < 0) paused = turns ? runState() : null;
             lesson = 0;
             setBoard({ board: LESSON_BOARD.map((color, i) => ({ color, value: i === LESSON_RIVAL.i ? LESSON_RIVAL.value : 1 })), peak: LESSON_RIVAL.value, turns: 0 });
             say(LESSON[0].text);
@@ -699,7 +826,7 @@
             const inner = bombsRisen ? [] : bombSpots(board, true);
             const spots = inner.length ? inner : bombSpots(board);
             if (!spots.length) return { news: warning, boom };
-            const i = spots[Math.floor(Math.random() * spots.length)];
+            const i = spots[Math.floor(rng() * spots.length)];
             const bomb = { kind: 'bomb', value: 0, timer: BOMB_MOVES, color: newTile(turns).color, need: bombNeed(turns, biggestFire(board)) };
             bombsRisen++;
             nextBomb = turns + Math.max(BOMB_GAP_MIN, BOMB_GAP - bombsRisen);
@@ -877,6 +1004,9 @@
             selected = -1;
             turns++;
             score += result.value;
+            stats.colorPeak[result.color] = Math.max(stats.colorPeak[result.color], result.value);
+            if (result.bonus) stats.flareMid = Math.max(stats.flareMid, board[mid].value);
+            if (result.defused) stats.defused = Math.max(stats.defused, needOf(board[mid]));
             buzz(8);
 
             const stepX = Math.abs(mid - a) === 1 ? 1 : 0, stepY = 1 - stepX, toward = Math.sign(mid - a);
@@ -936,6 +1066,8 @@
             hinted = null;
             turns++;
             score += value;
+            stats.colorPeak[color] = Math.max(stats.colorPeak[color], value);
+            stats.quadSize = Math.max(stats.quadSize, quad.length);
             buzz(8);
             tween(300, p => {
                 const e = p * p;
@@ -989,12 +1121,13 @@
             if (lesson >= 0) return nextLessonStep(thisRun);
             const milestone = nextMilestone(peak);
             peak = Math.max(peak, biggestFire(board));
-            if (score > best) {
+            // The Daily run doesn't count toward the endless bests
+            if (mode === 'endless' && score > best) {
                 best = score;
                 newBest = true;
                 store.set('best.score', best);
             }
-            if (peak > bestFire) {
+            if (mode === 'endless' && peak > bestFire) {
                 bestFire = peak;
                 newBestFire = true;
                 store.set('best.endless', bestFire);
@@ -1003,6 +1136,12 @@
                 say(`You reached ${nextMilestone(peak) / 2}! Next up: ${nextMilestone(peak)}.`);
                 burst(grown, board[grown].color, 60);
                 fireworks();
+                buzz([20, 40, 20, 40, 60]);
+            }
+            if (checkGoal()) {
+                banner = { text: 'Goal complete!', age: 0, color: board[grown].color, size: .72 };
+                say(`Goal complete: ${goalDef(goal).text(goal)}!`);
+                if (peak < milestone) fireworks();
                 buzz([20, 40, 20, 40, 60]);
             }
             const { news, boom } = updateBombs();
@@ -1018,6 +1157,14 @@
             introduceQuad(thisRun);
             introduceBomb(thisRun);
         }
+
+        // Moves the Daily goal on after a move. True when this move completed it.
+        function checkGoal() {
+            if (mode !== 'daily' || goal.done) return false;
+            if (!goal.by || turns <= goal.by) goal.got = Math.max(goal.got, goalDef(goal).value({ ...stats, score, peak }, goal));
+            return goal.done = goal.got >= goal.n;
+        }
+        const goalMissed = () => !goal.done && goal.by && turns >= goal.by;
 
         function checkEnd(thisRun) {
             if (isOver(board)) {
@@ -1036,18 +1183,23 @@
             }
             const moves = `${turns} ${turns === 1 ? 'move' : 'moves'}`;
             const soaked = wentOff(board) >= 0;
-            showDialog(soaked ? 'Put out' : 'Burned out', `<p>${soaked ? 'A water bomb went off' : 'No matches left'} after ${moves}.</p>
+            const daily = mode === 'daily';
+            if (daily) finishDaily();
+            const goalLine = daily ? `<p class="goal-line ${goal.done ? 'done' : 'missed'}">${goal.done ? '✓ Goal complete' : '✗ Goal missed'}: ${goalDef(goal).text(goal)}</p>
+                <p>🔥 ${dailyStreak()}-day streak. A new board comes tomorrow.</p>` : '';
+            showDialog(daily ? `Daily #${dayNumber(day)}` : soaked ? 'Put out' : 'Burned out', `<p>${soaked ? 'A water bomb went off' : 'No matches left'} after ${moves}.</p>
                 <div class="result">
-                    <div><b>${score}</b>Score<small>${newBest ? 'New best!' : `Best ${best}`}</small></div>
-                    <div><b>${peak}</b>Biggest fire<small>${newBestFire ? 'New best!' : `Best ${bestFire}`}</small></div>
+                    <div><b>${score}</b>Score<small>${daily ? 'Today' : newBest ? 'New best!' : `Best ${best}`}</small></div>
+                    <div><b>${peak}</b>Biggest fire<small>${daily ? 'Today' : newBestFire ? 'New best!' : `Best ${bestFire}`}</small></div>
                 </div>
+                ${goalLine}
                 <button type="button" class="btn" id="share-btn">Share</button>
-                ${LEADERBOARD_URL && lesson < 0 ? `<div class="lb-wrap"><h3>Leaderboard</h3>
-                    ${posted || !score ? '' : `<div class="lb-form" id="lb-form">
+                ${LEADERBOARD_URL && lesson < 0 ? `<div class="lb-wrap"><h3>${daily ? 'Today\'s leaderboard' : 'Leaderboard'}</h3>
+                    ${posted || !score ? '' : `<div class="lb-form" id="lb-form" ${daily ? 'hidden' : ''}>
                         <input id="lb-name" maxlength="12" placeholder="Your name" autocomplete="nickname" enterkeyhint="send" aria-label="Your name">
                         <button type="button" class="btn" id="lb-send">Submit</button></div>`}
                     <div class="lb" id="lb" aria-live="polite"></div></div>` : ''}`,
-                [['again', 'Play again']], () => startRun());
+                daily ? [['endless', 'Back to endless']] : [['again', 'Play again']], () => daily ? startEndless() : startRun());
             $('dialog').classList.toggle('soaked', soaked);
             $('share-btn').addEventListener('click', shareRun);
             if (!LEADERBOARD_URL || lesson >= 0) return;
@@ -1056,28 +1208,44 @@
                 $('lb-send').addEventListener('click', sendScore);
                 $('lb-name').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); sendScore(); } });
             }
-            loadBoard($('lb'));
+            // The daily form shows once the leaderboard is known to keep daily scores apart
+            loadBoard($('lb'), daily ? day : '').then(ok => { if (ok && $('lb-form')) $('lb-form').hidden = false; });
+        }
+
+        // A Daily run ended: it counts toward the streak. Calling it again the same day changes nothing.
+        function finishDaily() {
+            const last = store.getJSON('daily.last');
+            if (last === day) return;
+            const streak = last === dayBefore(day) ? store.get('daily.streak', 0) + 1 : 1;
+            store.set('daily.streak', streak);
+            store.set('daily.last', JSON.stringify(day));
         }
 
         /* ---------- Leaderboard ---------- */
         // Talks to the Apps Script web app. Plain text avoids a CORS preflight, which Apps Script can't answer.
-        async function leaderboardCall(body) {
-            const response = await fetch(LEADERBOARD_URL, body
+        // `day` asks for that day's Daily scores. A script from before the Daily run ignores it and doesn't
+        // echo it back, so a reply without the day is turned down rather than mixing daily and endless scores.
+        async function leaderboardCall(body, day = '') {
+            const response = await fetch(LEADERBOARD_URL + (body || !day ? '' : '?day=' + day), body
                 ? { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) } : {});
             const data = await response.json();
             if (!response.ok || data.error || !Array.isArray(data.top)) throw new Error(data.error || 'Bad reply');
+            if (day && data.day !== day) throw new Error('No daily leaderboard');
             return data;
         }
 
         let boardAsk = 0; // only the latest request may fill the list
-        async function loadBoard(el) {
+        // Fills el with the top scores, of all time or of `day`'s Daily run. True if it could.
+        async function loadBoard(el, day = '') {
             const ask = ++boardAsk;
             el.textContent = 'Loading…';
             try {
-                const { top } = await leaderboardCall();
+                const { top } = await leaderboardCall(null, day);
                 if (ask === boardAsk) showBoard(el, top, -1);
+                return true;
             } catch {
                 if (ask === boardAsk) el.textContent = 'Leaderboard unavailable right now.';
+                return false;
             }
         }
 
@@ -1113,7 +1281,8 @@
             button.disabled = input.disabled = true;
             button.textContent = 'Sending…';
             try {
-                const { top, rank } = await leaderboardCall({ name, score, peak, moves: turns });
+                const daily = mode === 'daily' ? day : '';
+                const { top, rank } = await leaderboardCall({ name, score, peak, moves: turns, ...(daily ? { day: daily } : {}) }, daily);
                 ++boardAsk; // a slower first load mustn't replace this
                 const note = document.createElement('p');
                 note.className = 'lb-note';
@@ -1128,15 +1297,27 @@
             }
         }
 
+        // All-time scores, or today's Daily run
         function showLeaderboard() {
-            showDialog('Leaderboard', '<div class="lb" id="lb" aria-live="polite"></div>', [['ok', 'Back']], showMenu);
-            loadBoard($('lb'));
+            showDialog('Leaderboard', `<div class="lb-tabs"><button type="button" class="btn" id="lb-all">All time</button>
+                <button type="button" class="btn" id="lb-today">Daily #${dayNumber(today())}</button></div>
+                <div class="lb" id="lb" aria-live="polite"></div>`, [['ok', 'Back']], showMenu);
+            const pick = daily => {
+                $('lb-all').setAttribute('aria-pressed', !daily);
+                $('lb-today').setAttribute('aria-pressed', daily);
+                loadBoard($('lb'), daily ? today() : '');
+            };
+            $('lb-all').addEventListener('click', () => pick(false));
+            $('lb-today').addEventListener('click', () => pick(true));
+            pick(mode === 'daily');
         }
 
         // Opens the phone's share sheet, or copies the text where there isn't one.
         async function shareRun() {
             const button = $('share-btn');
-            const text = `I burned ${score} in FlareUp, with a biggest fire of ${peak}. Can you beat it?`;
+            const text = mode === 'daily'
+                ? `FlareUp Daily #${dayNumber(day)}: I burned ${score}, biggest fire ${peak}. Goal ${goal.done ? '✅' : '❌'} 🔥${dailyStreak()}. Same board for everyone today. Can you beat it?`
+                : `I burned ${score} in FlareUp, with a biggest fire of ${peak}. Can you beat it?`;
             try {
                 if (navigator.share) return await navigator.share({ text, url: GAME_URL });
                 await navigator.clipboard.writeText(`${text} ${GAME_URL}`);
@@ -1148,10 +1329,16 @@
 
         function showMenu() {
             const canBuzz = navigator.vibrate && matchMedia('(any-pointer: coarse)').matches;
-            const buttons = [['help', 'How to play'], ...(LEADERBOARD_URL ? [['board', 'Leaderboard']] : []), ['restart', 'Restart'], ['ok', 'Resume']];
+            // The Daily run gets one try, so it can't be restarted
+            const daily = mode === 'daily' && lesson < 0;
+            const switchTo = daily ? [['endless', 'Endless run']] : lesson < 0 ? [['daily', playedToday() ? `Daily #${dayNumber(today())} ✓` : `Daily #${dayNumber(today())} · New!`]] : [];
+            const buttons = [...switchTo, ['help', 'How to play'], ...(LEADERBOARD_URL ? [['board', 'Leaderboard']] : []),
+                ...(lesson >= 0 || daily ? [] : [['restart', 'Restart']]), ['ok', 'Resume']];
             showDialog('Menu', `<div class="toggles"><button type="button" class="btn" id="hints-btn"></button>
                 ${canBuzz ? '<button type="button" class="btn" id="buzz-btn"></button>' : ''}</div>`,
-                lesson >= 0 ? buttons.filter(([value]) => value !== 'restart') : buttons, choice => {
+                buttons, choice => {
+                    if (choice === 'daily') startDaily();
+                    if (choice === 'endless') startEndless();
                     if (choice === 'help') showHelp();
                     if (choice === 'board') showLeaderboard();
                     if (choice === 'restart') askRestart();
@@ -1193,7 +1380,8 @@
                 <p><b>Water bomb:</b> every so often a colored water bomb appears with a countdown. The number on top is what it takes to defuse it: swipe a fire of its color at least that big into it, or match two fires over it that add up to at least that much. Later bombs need bigger fires. If the countdown runs out, it goes off, puts out every fire and ends the run. Bombs come more and more often, and more than one can be up at once.</p>
                 <p><b>Score:</b> every match adds the fire it makes to your score, and a Quadfire adds its total. A big fire scores again each time it burns, so keep it alive.</p>
                 <p>Play as long as you can. The run ends when a water bomb goes off, or when there are no matches, merges or Quadfires left.</p>
-                <p>Pause for a few seconds and two fires you can match will be ringed. You can turn hints off in the menu.</p>`,
+                <p>Pause for a few seconds and two fires you can match will be ringed. You can turn hints off in the menu.</p>
+                <p><b>Daily run:</b> once a day, everyone gets the same board, with a goal to reach. You get one try, and finishing it on days in a row builds a streak. Open it from the menu.</p>`,
                 [['lesson', 'Practice'], ['ok', 'Play']], choice => { if (choice === 'lesson') startLesson(); });
         }
 
@@ -2406,7 +2594,10 @@
         }
 
         const savedRun = loadRun();
-        if (savedRun || store.get('seen.endless', 0)) startRun(savedRun); else startLesson();
+        // A Daily run left open today comes back; from another day, the endless run does
+        const dailyOpen = store.getJSON('mode') === 'daily' && (store.getJSON('daily.run') || {}).day === today();
+        if (dailyOpen) startDaily();
+        else if (savedRun || store.get('seen.endless', 0)) startRun(savedRun); else startLesson();
         resize();
         new ResizeObserver(() => { resize(); draw(last / 1000); }).observe($('stage'));
         requestAnimationFrame(frame);

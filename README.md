@@ -22,6 +22,18 @@ FlareUp is a fire-matching puzzle game where you close in from both sides on wha
 - The first visit starts with a four-move lesson. Replay it any time from the menu: How to play, then Practice. Your run is kept.
 - Your run is saved after every move, so you can close the page and pick it up later.
 
+## Daily run
+
+Every day there is one Daily run, opened from the menu (a yellow dot on the menu button means today's is waiting).
+
+- Everyone gets the same board that day, and the same moves bring the same new fires and water bombs. The day follows the player's own clock.
+- You get one try. It can't be restarted, but it is saved like any run, so you can switch back to your endless run and return to it.
+- Each day has a goal, such as making a red fire of 64, setting off a Megafire of 6 fires or scoring 400 within 30 moves. It shows under the score, and the end of the run says whether you made it.
+- Finishing a Daily run on consecutive days builds a streak.
+- The Daily run has its own leaderboard for the day, and doesn't change your endless bests.
+
+The goals and their targets are in `GOALS` near the top of the script in `index.html`.
+
 ## Leaderboard
 
 When a run ends, players can enter a name and submit their score, and see the top 10 scores. The menu has a Leaderboard button too. Scores are kept in a Google Sheet through a small Google Apps Script web app.
@@ -34,6 +46,8 @@ To set it up:
 4. Copy the Web app URL (it ends in `/exec`) into `LEADERBOARD_URL` near the top of the script in `index.html`.
 
 After changing the script later, use Deploy, then Manage deployments, edit the deployment and pick a new version, so the URL stays the same. With `LEADERBOARD_URL` empty, the leaderboard is hidden.
+
+Daily run scores go in the same sheet with the day in a sixth column, `Day`. The script adds that column to an older sheet. Until a script with Daily support is deployed, the game shows the Daily leaderboard as unavailable and doesn't send Daily scores, so they never mix with the endless ones.
 
 Scores are sent from the player's browser, so someone determined could send a fake one. Delete bad rows in the sheet.
 
